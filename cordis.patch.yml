@@ -22,7 +22,7 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_private}}"
+              prefix: "You are a coding agent powered by the {{model}} model."
               # 保留标准模式的工具指引与运行时上下文；身份优先级在规则段里显式压顶
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -93,7 +93,7 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_private}}"
+              prefix: "You are a coding agent powered by the {{model}} model."
               # 保留标准模式的工具指引与运行时上下文；身份优先级在规则段里显式压顶
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -219,7 +219,7 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_social}}"
+              prefix: "You are a coding agent powered by the {{model}} model."
               complete: true
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
@@ -254,7 +254,7 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_group_owner}}"
+              prefix: "You are a coding agent powered by the {{model}} model."
               # 保留标准模式的工具指引与运行时上下文；身份优先级在规则段里显式压顶
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'

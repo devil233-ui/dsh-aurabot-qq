@@ -137,7 +137,7 @@ function chatImageRefs(segs, cap = 4) {
   return out
 }
 
-export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, buildTools, contextProviders, onActivity, memoryScore, onMemoryCommand, onCommand, isMuted, dislikes, random = Math.random, moodEffects, localApi, hooks, availableModels, toolsGeneration, capabilitiesOf, askModel }) {
+export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, buildTools, contextProviders, personaSection, onActivity, memoryScore, onMemoryCommand, onCommand, isMuted, dislikes, random = Math.random, moodEffects, localApi, hooks, availableModels, toolsGeneration, capabilitiesOf, askModel }) {
   const archives = new Map()
   let forgottenRules = null
   const forgottenFile = () => join(dataDir('conversation-context'), 'forgotten.json')
@@ -1296,6 +1296,18 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         } catch (error) {
           log.warn(`工具 ${tool.name} 挂不上：`, error.message)
         }
+      }
+    }
+    // 人格与规则后置挂：order 10150 落在工具指引之后、贴近对话历史末尾（preset 的 persona.prefix 已退回标准原句）
+    if (typeof personaSection === 'function' && typeof agent.ctx.systemPrompt?.section === 'function') {
+      try {
+        offs.push(agent.ctx.systemPrompt.section({
+          name: 'aurabot-persona',
+          order: 10150,
+          text: () => cleanText(personaSection({ chat, level }) || ''),
+        }))
+      } catch (error) {
+        log.debug('挂人格段失败：', error.message)
       }
     }
     try {
