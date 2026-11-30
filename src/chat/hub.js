@@ -222,38 +222,41 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     /^bili_(?:watch|cover|frames|danmaku)$/,
     /^qq_read_local$/,
     /^qq_write_local$/]
-  const groupGates = new Map() // sessionKey → { agent, off }
-  // 宿主认哪些全局工具名：拿一个肯定不存在的名字去问，restrict 会在校验阶段就抛错并列出全表。
-  function knownGlobalNames(agent) {
-    try {
-      const off = agent.ctx.tools.restrict({ deny: ['aurabot__probe__'] })
-      if (typeof off === 'function') off()
-      return null
-    } catch (error) {
-      const m = /known global tools?\s*[:：]\s*([^]*)$/.exec(String((error && error.message) || ''))
-      if (!m) return null
-      return m[1].split(',').map((n) => n.trim().replace(/^"|"$/g, '')).filter((n) => n && n !== '(none)')
+  // 群聊工具闸改为执行期拦截（tools/pre-execute）：不再调用 tools.restrict 动态增删顶部工具声明，
+  // 避免群友轮 / 主人轮 / 定时任务轮切换时打穿前缀 KV 缓存。
+  const groupGates = new Map() // sessionKey → { agent, allow: boolean, localTools: Set<string> }
+  function groupGateAllowed(key) {
+    const g = groupGates.get(String(key || ''))
+    return g ? g.allow : true
+  }
+  function preExecuteGroupGate(exec, next) {
+    const sid = String(exec?.agent?.session?.id || '')
+    const g = sid ? groupGates.get(sid) : null
+    if (!g || g.allow) return next()
+    const name = String(exec?.name || '')
+    if (g.localTools.has(name) || GROUP_GUEST_SAFE.some((re) => re.test(name))) return next()
+    return {
+      kind: 'deny',
+      reason: `本轮为非主人发言（或转述），已拦截全局工具 ${name}；如需读写工作区或可信根内的文件，请改用 qq_read_local / qq_write_local。`,
     }
   }
-  function restrictGuest(agent) {
-    const known = knownGlobalNames(agent)
-    // 问不出宿主有哪些工具时，宁可一个都不给，也不能漏
-    const allow = known ? known.filter((name) => GROUP_GUEST_SAFE.some((re) => re.test(name))) : []
-    return agent.ctx.tools.restrict({ allow })
+  let offGroupGatePreExec = null
+  if (typeof dsh?.on === 'function') {
+    try {
+      offGroupGatePreExec = dsh.on('tools/pre-execute', (exec, next) => preExecuteGroupGate(exec, next), { prepend: true })
+    } catch (error) {
+      log.warn('挂群聊工具执行期拦截失败：', error.message)
+    }
   }
   function applyGroupGate(key, allow) {
     const g = groupGates.get(key)
     if (!g) return
-    try {
-      if (allow) {
-        if (g.off) { g.off(); g.off = null; log.info(`${key.slice(-8)}：本机工具放开（这一轮是主人）`) }
-      } else if (!g.off) {
-        g.off = restrictGuest(g.agent)
-        log.info(`${key.slice(-8)}：本机工具收起（这一轮不是主人）`)
-      }
-    } catch (error) {
-      log.warn('群聊工具闸切换失败：', error.message)
-    }
+    const next = Boolean(allow)
+    if (g.allow === next) return
+    g.allow = next
+    log.info(next
+      ? `${key.slice(-8)}：本机工具放开（这一轮是主人）`
+      : `${key.slice(-8)}：本机工具收起（这一轮不是主人）`)
   }
   const mounts = new Set() // 可遍历的挂载记录：插件卸载时要撤掉仍存活会话里的注册
   const toolDisposers = new Map() // `${sessionKey}|${工具名}` → disposer，防注册表里残留同名工具时挂不上（#90）
@@ -1204,6 +1207,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (prev && prev.agent === agent && prev.chatId === chat.chatId && prev.toolsKey === toolsKey) return
     if (prev) unmount(prev)
     const offs = []
+    const localTools = new Set()
     // 联动工具是给 DSH 其他会话用的，她自己的 QQ 会话里不该有（陌生人的会话更不行）
     if (denied.length) {
       try { offs.push(agent.ctx.tools.restrict({ deny: denied })) } catch (error) { log.debug('屏蔽联动工具：', error.message) }
@@ -1254,6 +1258,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           const stale = toolDisposers.get(dkey)
           if (stale) { try { stale() } catch (error) {} toolDisposers.delete(dkey) }
           const off = agent.ctx.tools.register(reg)
+          localTools.add(tool.name)
           toolDisposers.set(dkey, off)
           offs.push(() => { toolDisposers.delete(dkey); try { off() } catch (error) {} })
         } catch (error) {
@@ -1303,8 +1308,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       log.debug('挂上下文失败：', error.message)
     }
     if (chat.kind === 'group' && level === 'group-full') {
-      groupGates.set(sid, { agent, off: null })
-      applyGroupGate(sid, false)
+      groupGates.set(sid, { agent, allow: false, localTools })
     }
     const rec = { agent, chat, level, chatId: chat.chatId, offs, toolsKey }
     mounted.set(sid, rec)
@@ -4353,6 +4357,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (disposed) return
     disposed = true
     // 卸载前把没落盘的今日统计补一次，别让最后几秒的计数白丢（#254）。
+    if (typeof offGroupGatePreExec === 'function') { try { offGroupGatePreExec() } catch (error) {} offGroupGatePreExec = null }
+    groupGates.clear()
     if (statsTimer) { clearTimeout(statsTimer); statsTimer = null }
     saveStats(true)
     // 三审 #177：常驻的子智能体父级 agent 一并置空——插件重装/重启后下次 spawn 重新建，
@@ -4389,6 +4395,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
 
   return {
     dispose,
+    groupGateAllowed,
+    preExecuteGroupGate,
     // 给模块用的出站清洗（和 QQ 投递同一套：工具标记 + 提示词复读 + 格式变体）。
     cleanOutbound: (chatId, text) => cleanOutboundText(String(text ?? ''), cleaningFor(chatId)),
     // 仅关闭本中枢持有的短期媒体缓存，迟到的事件不能重新写入。

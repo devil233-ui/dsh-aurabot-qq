@@ -30,9 +30,9 @@ test('私聊：不给这对通道（原生 read/write 已够）', () => {
   assert.ok(!n.includes('qq_write_local'), '私聊不该有 qq_write_local')
 })
 
-test('群聊主人/白名单轮：不给', () => {
+test('群聊主人/白名单轮：保留声明（稳定工具表保前缀缓存）', () => {
   const n = names({ kind: 'group', allTools: true })
-  assert.ok(!n.includes('qq_read_local') && !n.includes('qq_write_local'))
+  assert.ok(n.includes('qq_read_local') && n.includes('qq_write_local'))
 })
 
 test('群聊群友轮：给', () => {

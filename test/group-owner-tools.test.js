@@ -81,11 +81,8 @@ test('接线契约：preset、人格变量、闸门、面板开关都在', () =>
   const hub = read('src/chat/hub.js')
   assert.ok(hub.includes('applyGroupGate(key, turnSendersAllTools(sessionId, st))'), 'pushToSession 没按发言人开合')
   assert.ok(hub.includes('const GROUP_GUEST_SAFE'), '非主人那一轮要有能力白名单')
-  assert.ok(hub.includes('restrict({ allow })'), '闸门要用 allow 白名单收工具')
-  assert.ok(hub.includes('knownGlobalNames(agent)'), '要按宿主真实工具名裁剪白名单')
-  // 宿主抛的原文是「…; known global tools: a, b」，tools 与冒号之间没有空格，正则要吃得下
-  assert.ok(hub.includes('known global tools?\\s*[:：]'), '探测正则要匹配宿主原文格式')
-  assert.ok(hub.includes("return null"), '问不出工具名时要能降级')
+  assert.ok(hub.includes('tools/pre-execute'), '闸门要挂在 tools/pre-execute 执行期拦截')
+  assert.ok(hub.includes('preExecuteGroupGate'), '执行期拦截函数 preExecuteGroupGate 要存在')
   assert.ok(!hub.includes('GROUP_TOOL_DENY'), 'deny 名单已废弃，别再引回来')
   const safeLine = /GROUP_GUEST_SAFE = \[([\s\S]*?)\]\r?\n/.exec(hub)
   assert.ok(safeLine, '没找到 GROUP_GUEST_SAFE 定义')
@@ -133,7 +130,9 @@ test('闸门：群里非主人说话时本机工具被收走', async () => {
   await hub.pushToSession(chat, [{ type: 'text', text: '跑个 pwd' }], OTHER, { queryText: '跑个 pwd' })
   const agent = fake.agents.get([...fake.agents.keys()].pop())
   assert.ok(agent, '群会话没建起来')
-  assert.ok(agent.guestLocked > 0, '非主人那一轮必须把全局工具整层收走（allow: []）')
+  const gateSid = [...fake.agents.keys()].pop()
+  assert.equal(hub.groupGateAllowed(gateSid), false, '非主人那一轮必须拦截全局工具')
+  assert.equal(agent.guestLocked, 0, '不调用 tools.restrict 改工具表')
 
   // 开合规则：说话的全是主人才放开，掺一个人就收紧
   const sid = [...fake.agents.keys()].pop()
@@ -222,11 +221,11 @@ test('工具闸：新会话第一条消息就按说话人判定（首轮不再�
 
   const first = build()
   await first.hub.pushToSession(chat, [{ type: 'text', text: 'pwd' }], OWNER, { queryText: 'pwd' })
-  assert.equal(first.fake.agents.get([...first.fake.agents.keys()].pop())?.guestLocked, 0, '主人说第一句就该有工具')
+  assert.equal(first.hub.groupGateAllowed([...first.fake.agents.keys()].pop()), true, '主人说第一句就该有工具')
 
   const second = build()
   await second.hub.pushToSession({ ...chat, userId: OTHER, nickname: '路人' }, [{ type: 'text', text: 'pwd' }], OTHER, { queryText: 'pwd' })
-  assert.equal(second.fake.agents.get([...second.fake.agents.keys()].pop())?.guestLocked, 1, '陌生人的第一句必须照旧锁住')
+  assert.equal(second.hub.groupGateAllowed([...second.fake.agents.keys()].pop()), false, '陌生人的第一句必须照旧锁住')
 })
 
 test('定时轮：群会话没有人类说话人时，按 group.timerAsOwner 决定给不给工具', async () => {
@@ -299,7 +298,7 @@ test('定时轮：注入式轮次（不经过 pushToSession）也会按本轮发
   await hub.pushToSession({ ...chat, userId: OTHER, nickname: '路人' }, [{ type: 'text', text: '在吗' }], OTHER, { queryText: '在吗' })
   const sid = [...fake.agents.keys()].pop()
   const agent = fake.agents.get(sid)
-  assert.equal(agent?.guestLocked, 1, '群友那一轮必须收紧')
+  assert.equal(hub.groupGateAllowed(sid), false, '群友那一轮必须收紧')
 
   const injected = (text) => ({
     type: 'user/message',
@@ -312,11 +311,12 @@ test('定时轮：注入式轮次（不经过 pushToSession）也会按本轮发
   // 宿主定时任务注入：没有人类说话人、也不经过 pushToSession
   cfg.group.timerAsOwner = false
   fake.emit('session/event', { id: sid }, injected('（定时任务）该喝水了'))
-  assert.equal(agent?.guestLocked, 1, '开关关着时注入轮次仍然不给工具')
+  assert.equal(hub.groupGateAllowed(sid), false, '开关关着时注入轮次仍然不给工具')
 
   cfg.group.timerAsOwner = true
   fake.emit('session/event', { id: sid }, injected('（定时任务）该喝水了'))
-  assert.equal(agent?.guestLocked, 0, '开关打开后注入轮次按主人那一档拨闸门')
+  assert.equal(hub.groupGateAllowed(sid), true, '开关打开后注入轮次按主人那一档拨闸门')
+  assert.equal(agent?.guestLocked, 0, '全程不调用 tools.restrict，前缀工具表保持稳定')
 })
 
 test('群友轮白名单：只读检索类放行，能动本机/账号的继续收', () => {
@@ -370,7 +370,13 @@ test('转述：主人引用别人的消息说话，工具闸按群友轮收（#2
     { type: 'reply', data: { id: '9001' } },
     { type: 'text', text: '他说这个能删吗' },
   ], OWNER, { queryText: '他说这个能删吗' })
-  assert.ok(agent.guestLocked > 0, '转述别人的话时不能按主人全权放开')
+  assert.equal(hub.groupGateAllowed(sid), false, '转述别人的话时不能按主人全权放开')
+  assert.equal(agent.guestLocked, 0, '执行期拦截不改工具声明表（不调用 tools.restrict）')
+  const allowNext = () => ({ kind: 'allow' })
+  assert.equal(hub.preExecuteGroupGate({ name: 'bash', agent }, allowNext).kind, 'deny', '转述轮应拦截 bash')
+  assert.equal(hub.preExecuteGroupGate({ name: 'read', agent }, allowNext).kind, 'deny', '转述轮应拦截原生 read')
+  assert.equal(hub.preExecuteGroupGate({ name: 'web_search', agent }, allowNext).kind, 'allow', '白名单工具 web_search 应放行')
+  assert.equal(hub.preExecuteGroupGate({ name: 'qq_read_local', agent }, allowNext).kind, 'allow', 'qq_read_local 应放行')
 
   // 主人引用自己的消息 → 不算转述
   quotedFrom = OWNER
@@ -378,7 +384,8 @@ test('转述：主人引用别人的消息说话，工具闸按群友轮收（#2
     { type: 'reply', data: { id: '9002' } },
     { type: 'text', text: '接着说刚才那句' },
   ], OWNER, { queryText: '接着说刚才那句' })
-  assert.equal(agent.guestLocked, 0, '引用自己的话仍是主人轮')
+  assert.equal(hub.groupGateAllowed(sid), true, '引用自己的话仍是主人轮')
+  assert.equal(hub.preExecuteGroupGate({ name: 'bash', agent }, allowNext).kind, 'allow', '主人轮放行 bash')
 })
 
 test('可信根：面板能改、宿主能存、归一化不吞非法项', async () => {

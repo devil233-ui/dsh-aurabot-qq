@@ -346,10 +346,9 @@ export default {
           return { ok: true, sentTypes, queuedTypes, message: sent + fallback + mentions }
         },
       }))
-      // qq_read_local / qq_write_local 只是「群友轮的受限读写通道」：
-      // 私聊里她本来就有原生 read/write 全量工具；群里主人/白名单轮工具也全开（2026-11-27 用户口径）。
-      const guestOnly = chat.kind === 'group' && !hub.turnSendersAllTools?.(sessionId)
-      return guestOnly ? tools : tools.filter((t) => t.name !== 'qq_read_local' && t.name !== 'qq_write_local')
+      // qq_read_local / qq_write_local 在群聊会话里始终保留声明（不再按发言人动态增删，避免触发 toolsKey 变化打穿前缀缓存）；
+      // 私聊里她本来就有原生 read/write 全量工具，仍不挂。
+      return chat.kind === 'group' ? tools : tools.filter((t) => t.name !== 'qq_read_local' && t.name !== 'qq_write_local')
     })
     return {}
   },
