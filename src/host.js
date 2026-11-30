@@ -242,7 +242,8 @@ export function apply(ctx) {
     const p = captureSystemPrompt('aurabot_persona', cleanText(buildPersona()))
     const rKey = level === 'full' ? 'aurabot_rules_private' : level === 'group-full' ? 'aurabot_rules_group_owner' : 'aurabot_rules_social'
     const r = captureSystemPrompt(rKey, cleanText(level === 'full' ? buildRulesPrivate() : level === 'group-full' ? buildRulesGroupOwner() : buildRulesSocial()))
-    return [p, r].filter(Boolean).join('\n\n')
+    // 人格必须后置！！
+    return [r,p].filter(Boolean).join('\n\n')
   }
 
   // ---------- QQ 网关 ----------

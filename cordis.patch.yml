@@ -23,7 +23,6 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: "You are a coding agent powered by the {{model}} model."
-              # 保留标准模式的工具指引与运行时上下文；身份优先级在规则段里显式压顶
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -94,7 +93,6 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: "You are a coding agent powered by the {{model}} model."
-              # 保留标准模式的工具指引与运行时上下文；身份优先级在规则段里显式压顶
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -220,7 +218,6 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: "You are a coding agent powered by the {{model}} model."
-              complete: true
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
           - id: compaction
@@ -255,7 +252,6 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: "You are a coding agent powered by the {{model}} model."
-              # 保留标准模式的工具指引与运行时上下文；身份优先级在规则段里显式压顶
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
