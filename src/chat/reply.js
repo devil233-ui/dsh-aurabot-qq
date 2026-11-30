@@ -155,15 +155,24 @@ const REF_IN_BAD_TAG = new RegExp(`<reply\\s*[:：]\\s*(?:${CONTEXT_REF})\\s*>`,
 
 /** 洗掉模型漏出来的内部标记与消息编号：行首连标点一起清，行中行尾留个空格；洗完是空的就当「这次不说话」。 */
 export function stripModelArtifacts(text) {
-  return String(text || '')
+  const cleaned = String(text || '')
     .replace(SPECIAL_TOKEN, '')
     .replace(REF_IN_BAD_TAG, '')
     .split('\n')
     .map((line) => line.replace(REF_AT_HEAD, '').replace(REF_INLINE, ''))
     .join('\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+  // 收空格只在代码块外面做：代码里的缩进是内容（YAML、Python），
+  // 一律把连续空格压成一个会把 4 空格缩进压成 1 个，发出去就不是原来那段代码了（#599）。
+  const code = codeRanges(cleaned)
+  const squeeze = (chunk) => chunk.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n')
+  if (!code.length) return squeeze(cleaned).trim()
+  let out = ''
+  let last = 0
+  for (const range of code) {
+    out += squeeze(cleaned.slice(last, range.start)) + cleaned.slice(range.start, range.end)
+    last = range.end
+  }
+  return (out + squeeze(cleaned.slice(last))).trim()
 }
 
 const SILENCE_MARK_SOURCE = '\\[沉默\\]|［沉默］|\\(沉默\\)|（沉默）'
@@ -810,12 +819,26 @@ function normalizeParamTags (text) {
   })
 }
 
+/** 完整语音块中的分条标记作为停顿，不能先拆断标签；代码示例和嵌套标签不改写。 */
+function joinVoiceBubbles(text) {
+  return text.replace(/```[\s\S]*?```|`[^`\n]+`|<voice>([\s\S]*?)<\/voice>/g, (block, speech) => {
+    if (speech === undefined || /<\/?voice\b/i.test(speech)) return block
+    return `<voice>${speech.replace(/\|{3,}/g, '\n')}</voice>`
+  })
+}
+
 /** 解析一轮回复；在拆气泡/语音前清洗，避免协议里的竖线被误作气泡分隔符。 */
 export function parseReply(text, options) {
+  const original = String(text || '')
+  const quotedCode = codeRanges(original)
+  // Repair a model's missing '<' only at a bubble/line prefix; preserve code examples.
+  const repaired = original.replace(/(^|\n|\|{3,})([ \t]*)\/reply:\s*(\d+)\s*>/gi, (tag, boundary, space, id, offset) =>
+    insideCode(quotedCode, offset + boundary.length, offset + tag.length) ? tag : `${boundary}${space}<reply:${id}>`)
+
   // 模型偶尔把「戳人」写成方括号动作（[戳了戳你：尾巴往回一收]），插件不认这种写法，
   // 会原样当文字发出去。这里统一转成 <poke>，让戳一戳变成真的系统动作。
   // 模型偶尔写中文参数标签 <参数 name="sticker">…<参数>，同样在解析前归一成协议标签。
-  const forwarded = normalizeParamTags(String(text || '')).replace(/[[【]\s*戳了戳(?:你|他|她)?[^\]】]*[\]】]/g, '<poke>')
+  const forwarded = normalizeParamTags(repaired).replace(/[[【]\s*戳了戳(?:你|他|她)?[^\]】]*[\]】]/g, '<poke>')
   // 模型偶尔把换行写成 HTML `<br>`：当真正的换行处理；代码示例里的字面量保留。
   const cleaned = stripModelArtifacts(cleanOutboundText(forwarded, options))
   const code = codeRanges(cleaned)
@@ -835,7 +858,7 @@ export function parseReply(text, options) {
     }
   }
   // 连续多写的竖线仍是同一个分隔符，避免 |||| 拆完残留一条 | 消息。
-  for (const bubble of raw.split(/\|{3,}/)) {
+  for (const bubble of joinVoiceBubbles(raw).split(/\|{3,}/)) {
     const part = bubble.trim()
     if (!part) continue
     // 依次切出 poke / reply / voice / sticker / markdown 图片，其余是文字
@@ -884,18 +907,26 @@ export function parseReply(text, options) {
 
 const MAX_BUBBLES = 5
 
-/** 文字气泡最多 5 条，多出来的并进最后一条（防止刷屏）。 */
+/** 优先合并靠后的相邻文字，尽量收在 5 条内。媒体和新的引用各自保留位置。 */
 function capBubbles(items) {
-  const texts = items.filter((i) => i.kind === 'text')
-  if (texts.length <= MAX_BUBBLES) return items
-  const keep = new Set(texts.slice(0, MAX_BUBBLES - 1))
-  const tail = texts.slice(MAX_BUBBLES - 1)
-  const merged = { kind: 'text', value: tail.map((t) => t.value).join('\n') }
+  let excess = items.filter(item => item.kind === 'text').length - MAX_BUBBLES
+  if (excess <= 0) return items
+
+  // 从后往前挑可以合并的边界，纯文字仍然先保留前四条。
+  const joinPrevious = new Set()
+  for (let i = items.length - 1; i > 0 && excess > 0; i--) {
+    if (items[i].kind === 'text' && !items[i].replyTo && items[i - 1].kind === 'text') {
+      joinPrevious.add(i)
+      excess--
+    }
+  }
   const out = []
-  let placed = false
-  for (const it of items) {
-    if (it.kind !== 'text' || keep.has(it)) out.push(it)
-    else if (!placed) { out.push(merged); placed = true }
+  for (let i = 0; i < items.length; i++) {
+    const first = items[i]
+    if (!joinPrevious.has(i + 1)) { out.push(first); continue }
+    const lines = [first.value]
+    while (joinPrevious.has(i + 1)) lines.push(items[++i].value)
+    out.push({ ...first, value: lines.join('\n') })
   }
   return out
 }
