@@ -215,37 +215,24 @@ export function apply(ctx) {
   const rulesOpts = (kind) => (mods ? { off: mods.builtinOff(), extra: mods.rules(kind) } : {})
   // 扩展模块能整段改写人格和规则（同步：提示词变量不能等）
   const rewrite = (event, text, ...args) => { const r = mods ? mods.filterSync(event, text, ...args) : text; return typeof r === 'string' ? r : r === null ? '' : text }
-  const buildPersona = () => {
+  variable('aurabot_persona', () => {
     const id = resolvePersonaId(personaNow(cfg))
     return rewrite('persona', currentPersonaText(id) + appearanceBlock(id))
-  }
-  const buildRulesPrivate = () => {
+  })
+  variable('aurabot_rules_private', () => {
     const base = rewrite('rules', rulesText('private', cfg, rulesOpts('private')), 'private')
     // 危险命令确认开着时补一句：被拦下要如实告诉主人，别绕着写
     return base + (cfg.security && cfg.security.dangerConfirm
       ? '\n【危险命令】终端命令如果被安全策略拦下（删根目录/格式化/关机/下载后直接执行等），把命令原文和原因如实告诉主人，等主人回复「确认」后再重试；不要换一种写法绕过。'
       : '')
-  }
-  const buildRulesSocial = () => rewrite('rules', rulesText('social', cfg, rulesOpts('social')), 'social')
-  const buildRulesGroupOwner = () => {
+  })
+  variable('aurabot_rules_social', () => rewrite('rules', rulesText('social', cfg, rulesOpts('social')), 'social'))
+  variable('aurabot_rules_group_owner', () => {
     const base = rewrite('rules', rulesText('group-owner', cfg, rulesOpts('group-owner')), 'group-owner')
     return base + (cfg.security && cfg.security.dangerConfirm
       ? '\n【危险命令】终端命令如果被安全策略拦下（删根目录/格式化/关机/下载后直接执行等），把命令原文和原因如实告诉主人，等主人回复「确认」后再重试；群里不做绕过。'
       : '')
-  }
-  // preset 的 persona.prefix 已退回标准原句：人格与规则改由 hub.mount 在会话作用域里后置挂（systemPrompt.section）
-  variable('aurabot_persona', buildPersona)
-  variable('aurabot_rules_private', buildRulesPrivate)
-  variable('aurabot_rules_social', buildRulesSocial)
-  variable('aurabot_rules_group_owner', buildRulesGroupOwner)
-  const personaSection = ({ chat, level }) => {
-    if (chat?.presetId === 'aurabot-subagent') return ''
-    const p = captureSystemPrompt('aurabot_persona', cleanText(buildPersona()))
-    const rKey = level === 'full' ? 'aurabot_rules_private' : level === 'group-full' ? 'aurabot_rules_group_owner' : 'aurabot_rules_social'
-    const r = captureSystemPrompt(rKey, cleanText(level === 'full' ? buildRulesPrivate() : level === 'group-full' ? buildRulesGroupOwner() : buildRulesSocial()))
-    // 人格必须后置！！
-    return [r,p].filter(Boolean).join('\n\n')
-  }
+  })
 
   // ---------- QQ 网关 ----------
   const snowluma = createSnowLumaManager({
@@ -545,8 +532,6 @@ export function apply(ctx) {
     availableModels: () => modelCache,
     // 模块（重）启动代际：模块热重载后工具名没变、但实例换了，hub 要据此重挂工具（issue #73）
     toolsGeneration: () => (mods ? mods.generation?.() || 0 : 0),
-    // 人格与规则后置挂载（preset 的 persona.prefix 已退回标准原句）
-    personaSection,
     hooks: {
       message: (msg) => mods.claim('message', msg),
       reply: (text, info) => mods.filter('reply', text, info),
