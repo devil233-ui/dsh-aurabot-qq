@@ -23,7 +23,7 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_private}}"
-              # 保留标准模式的工具指引与运行时上下文；身份优先级在规则段里显式压顶
+              complete: true # 不该用成长的代价换取微薄的能力收益
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -94,7 +94,7 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_private}}"
-              # 保留标准模式的工具指引与运行时上下文；身份优先级在规则段里显式压顶
+              complete: true
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -255,7 +255,7 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_group_owner}}"
-              # 保留标准模式的工具指引与运行时上下文；身份优先级在规则段里显式压顶
+              complete: true
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
