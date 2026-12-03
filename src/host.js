@@ -63,6 +63,18 @@ import { BUILTINS } from './modules/index.js'
 import { createOutboundPolicy } from './chat/outbound-policy.js'
 import { createPurposePolicy, createSharedBudget } from './features/proactive-policy.js'
 
+const CHAT_DENIED_DSH_TOOLS = [
+  'remote_create_session', 'remote_download_file', 'remote_get_operation',
+  'remote_interrupt_session', 'remote_list_hosts', 'remote_list_presets',
+  'remote_list_sessions', 'remote_list_workspaces', 'remote_read_session',
+  'remote_select_preset', 'remote_send_message', 'remote_upload_file',
+  'remote_wait_sessions',
+  'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
+  'spawn_teammate', 'create_worktree', 'create_goal', 'create_skill',
+  'update_goal', 'ralph',
+]
+
+
 export const name = 'aurabot'
 export const inject = ['agents', 'sessions', 'webServer', 'timer', 'workspaceRegistry', 'attachments', 'systemPrompt', 'llm']
 
@@ -537,7 +549,7 @@ export function apply(ctx) {
       reply: (text, info) => mods.filter('reply', text, info),
       // 人格和规则的最终渲染值由 variable 在当前回合记录，发送时不重新生成。
       secrets: () => [],
-      deniedTools: () => bridge?.deniedTools() || [],
+      deniedTools: () => [...new Set([...(bridge?.deniedTools() || []), ...CHAT_DENIED_DSH_TOOLS])],
       groupDecide: (decision, info) => mods.filter('group/decide', decision, info),
       prompt: (content, info) => mods.filter('prompt', content, info),
       items: (items, info) => mods.filter('reply/items', items, info),
