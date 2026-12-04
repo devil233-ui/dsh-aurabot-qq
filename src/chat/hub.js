@@ -3659,6 +3659,18 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     typing.delete(key)
   }
 
+  const SEED_DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
+  const SEED_HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false })
+  function seedClockLabel(at, now = Date.now()) {
+    const t = Number(at)
+    if (!Number.isFinite(t) || t <= 0) return ''
+    const d = new Date(t)
+    const day = SEED_DAY.format(d)
+    const hm = SEED_HM.format(d)
+    const curYear = SEED_DAY.format(new Date(now)).slice(0, 4)
+    return day.startsWith(`${curYear}-`) ? `${day.slice(5)} ${hm}` : `${day} ${hm}`
+  }
+
   // 新会话第一次收到消息时，补看最近几条历史（默认关，开 chat.seedHistory 才生效）
   const historySeeded = new Set()
 
@@ -3678,7 +3690,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         ? await onebot.call('get_group_msg_history', { group_id: Number(tgt.id), count }, { timeoutMs: 8000 })
         : await onebot.call('get_friend_msg_history', { user_id: Number(tgt.id), count }, { timeoutMs: 8000 })
       const list = Array.isArray(r) ? r : (r?.messages || [])
-      const lines = flatHistory(filterHistory(chat.chatId, list), selfId || cfg.botQQ, { clockLabel }).slice(-count)
+      const lines = flatHistory(filterHistory(chat.chatId, list), selfId || cfg.botQQ, { clockLabel: seedClockLabel }).slice(-count)
       if (!lines.length) return content
       log.info(`${chat.chatId}：新会话，补看最近 ${lines.length} 条历史`)
       const block = `【你刚上线，先补看最近 ${lines.length} 条${tgt.kind === 'group' ? '群' : '私聊'}记录】\n${lines.join('\n')}\n【补看结束，接着回下面这条】`
