@@ -2331,23 +2331,35 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           const agent = rec && rec.agent
           if (agent && typeof agent.followup === 'function') {
             log.warn(`${chatId}：整轮仅有思考（${thinkingLen} 字）无正文，要求补发一次正文`)
-            try {
-              markRunning(chatId)
-              const msg = {
-                id: randomUUID(),
-                role: 'user',
-                content: [{ type: 'text', text: '（系统提醒，不是对方说的话）你刚才那一轮只输出了思考过程，正式回复内容为空，对方什么也没收到。请不要重复长思考，直接输出你要回复对方的正文；如果确实决定不回，只回复 [沉默]。' }],
-                source: { kind: SOURCE_KIND, speaker: { role: 'system', chat: String(chatId).startsWith('group:') ? 'group' : 'private' } },
-              }
-              agent.followup(msg).catch((error) => {
-                log.warn('空正文补发请求失败：', error.message)
-                release(chatId)
-              })
-            } catch (error) {
-              log.warn('空正文补发请求发不出去：', error.message)
-              release(chatId)
+            markRunning(chatId)
+            const msg = {
+              id: randomUUID(),
+              role: 'user',
+              content: [{ type: 'text', text: '（系统提醒，不是对方说的话）你刚才那一轮只输出了思考过程，正式回复内容为空，对方什么也没收到。请不要重复长思考，直接输出你要回复对方的正文；如果确实决定不回，只回复 [沉默]。' }],
+              source: { kind: SOURCE_KIND, speaker: { role: 'system', chat: String(chatId).startsWith('group:') ? 'group' : 'private' } },
             }
+            // turn/end 回调仍在 DSH session append 发布栈内，必须异步跳出后再 followup，避免触发 reenter 报错
+            const timer = setTimeout(() => {
+              if (disposed || mounted.get(key)?.agent !== agent) {
+                st.emptyThinkingRetried = false
+                release(chatId)
+                return
+              }
+              try {
+                agent.followup(msg).catch((error) => {
+                  log.warn('空正文补发请求失败：', error.message)
+                  st.emptyThinkingRetried = false
+                  release(chatId)
+                })
+              } catch (error) {
+                log.warn('空正文补发请求发不出去：', error.message)
+                st.emptyThinkingRetried = false
+                release(chatId)
+              }
+            }, 0)
+            timer.unref?.()
           } else {
+            st.emptyThinkingRetried = false
             release(chatId)
           }
           return
