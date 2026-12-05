@@ -756,7 +756,7 @@ export function cleanOutboundText(text, { warn, promptSources, fingerprint, user
 }
 
 /** 出站正文上限：模型失控时（2026-11-13 08:02 一次吐出 48263 字「在吗」）别把整段原样甩给 OneBot。 */
-export const MAX_OUTBOUND_CHARS = 1500
+export const MAX_OUTBOUND_CHARS = 3500
 
 /** 超过上限就把文字段按顺序截断，引用/@/媒体段原样保留。 */
 export function capOutboundSegments (message, max = MAX_OUTBOUND_CHARS) {
