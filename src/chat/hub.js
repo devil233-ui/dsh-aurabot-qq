@@ -1277,7 +1277,16 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     const localTools = new Set()
     // 联动工具是给 DSH 其他会话用的，她自己的 QQ 会话里不该有（陌生人的会话更不行）
     if (denied.length) {
-      try { offs.push(agent.ctx.tools.restrict({ deny: denied })) } catch (error) { log.debug('屏蔽联动工具：', error.message) }
+      try {
+        offs.push(agent.ctx.tools.restrict({ deny: denied }))
+      } catch {
+        // DSH 0.2.1-rc.2 遇到尚未注册的工具名会整批抛错，降级为逐个屏蔽以免拖累其余工具
+        const skipped = []
+        for (const name of denied) {
+          try { offs.push(agent.ctx.tools.restrict({ deny: [name] })) } catch { skipped.push(name) }
+        }
+        if (skipped.length) log.debug('屏蔽联动工具跳过未注册项：', skipped.join(', '))
+      }
     }
     {
       for (const tool of tools) {
