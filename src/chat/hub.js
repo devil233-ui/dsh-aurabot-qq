@@ -40,7 +40,7 @@ import { takeInterim, reasoningOf, rescueFromThinking, mergeStepText, similarTex
 import { guardOutgoing, codeFenceInstruction } from './guard.js'
 import { markerInstruction, extractMarkedReply, stripMarkers, markerApplies } from './reply-marker.js'
 import { grantOwner } from '../core/workspace-move.js'
-import { withPromptCapture, currentPromptSources, memoryPromptRanges } from '../security/leak-guard.js'
+import { withPromptCapture, currentPromptSources, memoryPromptRanges, stripTurnBoundary } from '../security/leak-guard.js'
 import { noticeText } from './notices.js'
 import { createConversationArchive, packEvidence } from './conversation-context.js'
 import { matchesMemoryKeyword, parseMemoryCommand } from '../features/memory.js'
@@ -2503,7 +2503,12 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       const th = reasoningOf(d.message)
       if (th) st.thinking = { turn: d.turn, text: th }
       const hasToolCall = Boolean(d.message?.content?.some((b) => b && (b.type === 'tool-call' || b.type === 'tool_use')))
-      const raw = assistantReplyText(d.message)
+      const boundary = stripTurnBoundary(assistantReplyText(d.message))
+      if (boundary.cut) {
+        st.turnBoundaryCut = true
+        log.warn(`${chatId}：检测到模型角色越界自续，已截断尾部越界内容（${boundary.rawLength} → ${boundary.text.length} 字）`)
+      }
+      const raw = boundary.text
       const toolText = hasToolCall
         ? (d.message?.content || []).filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim()
         : ''
@@ -2581,7 +2586,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           log.info(`${chatId}：整轮没有正文，从思考里捞回一段（${rescued.length} 字）`)
         }
       }
-      if (!text && completed && !chatId.startsWith('system:') && !st.suppressDelivery && st.thinking && st.thinking.turn === d.turn && st.thinking.text) {
+      const hadTurnBoundaryCut = Boolean(st.turnBoundaryCut)
+      st.turnBoundaryCut = false
+      if (!text && completed && !hadTurnBoundaryCut && !chatId.startsWith('system:') && !st.suppressDelivery && st.thinking && st.thinking.turn === d.turn && st.thinking.text) {
         if (!st.emptyThinkingRetried) {
           st.emptyThinkingRetried = true
           const thinkingLen = st.thinking.text.length
@@ -2671,8 +2678,12 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       // suppressDelivery 的回合不算「她在这个聊天里说过话」：原文还没清洗、也还没定载体，
       // 真发出去由调用方走 deliver 自己落档。这里先不写，避免没发的话被当成说过。
       if (completed && text && st.archiveNamespace && !st.suppressDelivery && !chatId.startsWith('system:') && getConfig().conversationContext?.enabled === true) {
-        try { conversationArchive(st.archiveNamespace).append(chatId, { role: 'assistant', text, id: key + ':turn:' + d.turn, contextAt: st.archiveContextAt, speakerId: getConfig().botQQ || '' }) }
-        catch (error) { log.warn('对话记忆保存失败：', error.message) }
+        const ownerPrivate = chatId.startsWith('private:') && isOwner(getConfig(), chatId.slice('private:'.length))
+        const cleanArchiveText = withPromptCapture(sourcesFor(chatId), () => cleanOutboundText(text, { ownerPrivate, userText: st.lastText || '' }))
+        if (cleanArchiveText) {
+          try { conversationArchive(st.archiveNamespace).append(chatId, { role: 'assistant', text: cleanArchiveText, id: key + ':turn:' + d.turn, contextAt: st.archiveContextAt, speakerId: getConfig().botQQ || '' }) }
+          catch (error) { log.warn('对话记忆保存失败：', error.message) }
+        }
       }
       if (st.pendingArchiveNamespace) {
         st.archiveNamespace = st.pendingArchiveNamespace; st.pendingArchiveNamespace = ''

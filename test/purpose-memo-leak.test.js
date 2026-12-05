@@ -38,3 +38,24 @@ test('备忘块：只有一个备忘头、也没有标题行时保持原样（�
   const chat = '你说的那个【目的】到底是什么呀，我没听懂'
   assert.equal(cleanOutboundText(chat), chat)
 })
+
+test('备忘块：紧邻备忘头的独立「内部备忘」标题行一并清理', () => {
+  const leak = [
+    '昨晚那句「晚上聊」我还记着 睡醒了再说<sticker:卖萌>',
+    '',
+    '内部备忘',
+    '【目的】顺着昨晚约定发一句轻问候',
+    '【情绪】轻松',
+    '【状态】待续',
+  ].join('\n')
+  assert.equal(cleanOutboundText(leak, { ownerPrivate: true }), '昨晚那句「晚上聊」我还记着 睡醒了再说<sticker:卖萌>')
+})
+
+test('备忘块：抗 ReDoS——含大量空格与「内部备忘」的输入在线性毫秒级完成', () => {
+  const nasty = ' '.repeat(2000) + '内部备忘' + ' '.repeat(2000) + 'x\n【目的】a\n【情绪】b'
+  const t0 = performance.now()
+  const out = cleanOutboundText(nasty, { ownerPrivate: true })
+  const elapsed = performance.now() - t0
+  assert.ok(elapsed < 250, `备忘标题匹配耗时过长：${elapsed.toFixed(1)}ms`)
+  assert.equal(out, '内部备忘' + ' '.repeat(2000) + 'x')
+})
