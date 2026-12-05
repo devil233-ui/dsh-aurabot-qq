@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_OUTBOUND_CHARS, capOutboundSegments } from '../src/chat/reply.js'
+import { MAX_OUTBOUND_CHARS, MAX_BUBBLE_CHARS, capOutboundSegments, parseReply } from '../src/chat/reply.js'
 
 const text = (value) => ({ type: 'text', data: { text: value } })
 const quote = { type: 'reply', data: { id: '42' } }
@@ -55,4 +55,26 @@ test('上限可覆盖，默认 3500', () => {
   const out = capOutboundSegments([text('很长的一段话')], 3)
   assert.equal(out.trimmed, true)
   assert.equal(out.message[0].data.text, '很长的')
+})
+
+test('超 1000 字分段清单通过 parseReply 自动拆成多条 <= 1000 字气泡且不丢内容', () => {
+  const para = (label, n) => `${label}：${'测'.repeat(n)}`
+  const longList = [para('1. 第一大类', 450), para('2. 第二大类', 450), para('3. 第三大类', 920)].join('\n\n')
+  assert.ok(longList.length > 1800)
+  const parsed = parseReply(longList)
+  assert.equal(parsed.silent, false)
+  assert.equal(parsed.items.length, 2)
+  for (const it of parsed.items) assert.ok(it.value.length <= MAX_BUBBLE_CHARS)
+  const joined = parsed.items.map((it) => it.value).join('')
+  assert.ok(joined.includes('第一大类') && joined.includes('第二大类') && joined.includes('第三大类'))
+  assert.equal(parsed.items.reduce((sum, it) => sum + it.value.length, 0) + 2, longList.length)
+})
+
+test('2800+ 字连续多段拆成多条 <= 1000 字气泡且不被 capBubbles 粘回巨型单条', () => {
+  const blocks = Array.from({ length: 6 }, (_, i) => `段${i + 1}：${'字'.repeat(480)}`).join('\n\n')
+  assert.ok(blocks.length > 2800)
+  const parsed = parseReply(blocks)
+  assert.equal(parsed.silent, false)
+  assert.ok(parsed.items.length >= 3)
+  for (const it of parsed.items) assert.ok(it.value.length <= MAX_BUBBLE_CHARS, `bubble length ${it.value.length} > ${MAX_BUBBLE_CHARS}`)
 })
