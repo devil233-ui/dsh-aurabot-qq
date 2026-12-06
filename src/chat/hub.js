@@ -3499,7 +3499,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     clearTimeout(p.timer)
     if (!m.enabled) return flush(chat.chatId)
     // 群里大家一来一回说得慢，多等一会儿把一段话攒齐；但群聊点名轮走 steer 时参数对齐私聊
-    const steerGroupMust = chat.kind === 'group' && p.mode === 'must' && isBusy(chat.chatId) && running.has(chat.chatId)
+    const steerGroupMust = Boolean(m.groupSteer) && chat.kind === 'group' && p.mode === 'must' && isBusy(chat.chatId) && running.has(chat.chatId)
     const group = chat.kind === 'group' && !steerGroupMust
     const wait = (group ? m.groupWaitSec : m.waitSec) * 1000
     const max = (group ? m.groupMaxSec : m.maxSec) * 1000
@@ -3581,8 +3581,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     const notes = p.notes && p.notes.length ? '\n\n' + p.notes.join('\n') : ''
     // 「她挑」的提示统一在这里补：私聊、群聊、插话三条路都要带上
     const hint = p.stickerPick ? '\n\n' + stickerHint(p.stickerPick) : ''
-    // 私聊 & 群聊点名轮：她这一轮还在跑（想 / 调工具），新消息直接 steer 进当前这一轮，像在 DSH 界面里插话一样（#7）
-    if (isBusy(chatId) && running.has(chatId) && (p.chat.kind === 'private' || (p.chat.kind === 'group' && p.mode === 'must'))) {
+    // 私聊 & 群聊点名轮（开启 groupSteer）：她这一轮还在跑（想 / 调工具），新消息直接 steer 进当前这一轮，像在 DSH 界面里插话一样（#7）
+    const groupSteer = Boolean(getConfig().merge?.groupSteer) && p.chat.kind === 'group' && p.mode === 'must'
+    if (isBusy(chatId) && running.has(chatId) && (p.chat.kind === 'private' || groupSteer)) {
       pending.delete(chatId)
       if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起插给她`)
       const content = p.chat.kind === 'group'
