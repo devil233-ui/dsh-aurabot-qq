@@ -50,11 +50,22 @@ export function createBridge({ ctx, getConfig, setConfig, hub, mods, log, versio
     /** 让她把一段话发出去（会拆条、可以带 <voice> <sticker:名字>）。target 不填 = 发给主人。 */
     send: async ({ target, text } = {}) => {
       const t = String(target || ownerTarget())
+      // 联动代发也留痕：谁在什么时候、往哪发、多少字、最后有没有出去。
+      // 走的是她自己的 auray 日志，跟 [chat] 那批记录并排，事后能对上账。
+      const tag = `[bridge] 联动发 → ${t}（${String(text ?? '').length} 字）`
       const why = canSend(t)
-      if (why) return { ok: false, message: why }
-      if (!String(text || '').trim()) return { ok: false, message: '要说点什么' }
+      if (why) {
+        log.info(`${tag} 没发：${why}`)
+        return { ok: false, message: why }
+      }
+      if (!String(text || '').trim()) {
+        log.info(`${tag} 没发：内容是空的`)
+        return { ok: false, message: '要说点什么' }
+      }
       await hub.deliver(t, String(text))
       const cfg = getConfig()
+      const outcome = !cfg.enabled ? '没发：总开关关着' : cfg.dryRun ? '试运行，只进了日志' : '已发'
+      log.info(`${tag} ${outcome}`)
       return { ok: true, message: !cfg.enabled ? '总开关关着，没真发' : cfg.dryRun ? '试运行，只进了日志' : '发出去了' }
     },
     /** 让她自己想一想再说（走她的人格和记忆）。to 填了就把她的回答发过去。 */

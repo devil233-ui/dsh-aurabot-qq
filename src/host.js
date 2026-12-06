@@ -801,11 +801,18 @@ export function apply(ctx) {
       const item = (meta && meta.item) || {}
       const moduleId = String(item.moduleId || '')
       const itemId = String(item.itemId || '')
+      // 桥接代发也留痕：谁提交的、发到哪、多少字、最后有没有出去。
+      // 走的是同一份 auray 日志，跟她自己的 [chat] 记录并排，出问题时有据可查。
+      const where = String(to) === '' ? '主人私聊' : String(to)
+      const tag = `[bridge] 模块代发 → ${where}（${String(text ?? '').length} 字${moduleId === '' ? '' : `，来源 ${moduleId}`}）`
       const policy = enginePolicies.get('purpose') || null
       let reviewId = ''
       if (policy && typeof policy.reserveReview === 'function') {
         const r = policy.reserveReview({ to: String(to), itemId, at: Date.now() })
-        if (!r || r.ok !== true) return false // 引擎没开/安静时段/上一条还在途：这条不审查不发
+        if (!r || r.ok !== true) {
+          logger.info(`${tag} 没发：引擎没放行（不在清醒时段／上一条还在途）`)
+          return false // 引擎没开/安静时段/上一条还在途：这条不审查不发
+        }
         reviewId = r.reserveId
       }
       let finalText = String(text ?? '')
@@ -813,12 +820,18 @@ export function apply(ctx) {
         const purpose = use('purpose')
         if (purpose && typeof purpose.brokerReview === 'function') {
           const verdict = await purpose.brokerReview({ to: String(to), text: finalText, moduleId, itemId })
-          if (verdict && verdict.ok && verdict.send === false) return false // 引擎决断：这条不说
+          if (verdict && verdict.ok && verdict.send === false) {
+            logger.info(`${tag} 没发：目的引擎决断不说`)
+            return false // 引擎决断：这条不说
+          }
           if (verdict && verdict.ok && verdict.text) finalText = verdict.text
         }
         const r = await hub.deliver(String(to), finalText, { userText: '【系统提醒，不是主人说的话】（代发·经目的引擎决断）' })
         // deliver 契约：一条都没发出去时返回 {failed>0} 或 undefined——都按「没发出」算
-        return Boolean(r && (r.failed ?? 0) === 0)
+        const ok = Boolean(r && (r.failed ?? 0) === 0)
+        if (ok) logger.info(`${tag} 已发`)
+        else logger.warn(`${tag} 投递失败（hub 没送出去）`)
+        return ok
       } finally {
         if (reviewId && policy && typeof policy.commit === 'function') {
           try { policy.commit(reviewId, { outcome: 'sent' }, 'review') } catch {}
