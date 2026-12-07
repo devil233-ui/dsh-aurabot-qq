@@ -579,8 +579,11 @@ export function apply(ctx) {
     } catch (error) {}
   }
   const readBody = async (req) => {
-    let s = ''
-    try { for await (const c of req) s += c } catch (error) {}
+    const parts = []
+    try {
+      for await (const c of req) parts.push(Buffer.isBuffer(c) ? c : Buffer.from(c))
+    } catch (error) {}
+    const s = Buffer.concat(parts).toString('utf8')
     try { return JSON.parse(s || '{}') } catch (error) { return {} }
   }
   /** 原样读请求体（上传大文件用），超过 max 字节就报错。 */
