@@ -804,7 +804,7 @@ export function apply(ctx) {
       // 桥接代发也留痕：谁提交的、发到哪、多少字、最后有没有出去。
       // 走的是同一份 auray 日志，跟她自己的 [chat] 记录并排，出问题时有据可查。
       const where = String(to) === '' ? '主人私聊' : String(to)
-      const tag = `[bridge] 模块代发 → ${where}（${String(text ?? '').length} 字${moduleId === '' ? '' : `，来源 ${moduleId}`}）`
+      const tag = `模块代发 → ${where}（${String(text ?? '').length} 字${moduleId === '' ? '' : `，来源 ${moduleId}`}）`
       const policy = enginePolicies.get('purpose') || null
       let reviewId = ''
       if (policy && typeof policy.reserveReview === 'function') {

@@ -52,7 +52,7 @@ export function createBridge({ ctx, getConfig, setConfig, hub, mods, log, versio
       const t = String(target || ownerTarget())
       // 联动代发也留痕：谁在什么时候、往哪发、多少字、最后有没有出去。
       // 走的是她自己的 auray 日志，跟 [chat] 那批记录并排，事后能对上账。
-      const tag = `[bridge] 联动发 → ${t}（${String(text ?? '').length} 字）`
+      const tag = `联动发 → ${t}（${String(text ?? '').length} 字）`
       const why = canSend(t)
       if (why) {
         log.info(`${tag} 没发：${why}`)
