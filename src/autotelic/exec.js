@@ -235,7 +235,7 @@ export function createExecV5({
           typeof hooks.execStep === 'function'
             ? Promise.resolve(hooks.execStep(step, ctx))
             : hub?.runSystemTurn
-              ? hub.runSystemTurn('autotelic-act', 'system:autotelic · 工作间', buildStepPrompt(ticket, step), { timeoutMs: hubMs, key: 'workbench', noTools: true })
+              ? hub.runSystemTurn('autotelic-act', 'system:autotelic · 小房间', buildStepPrompt(ticket, step), { timeoutMs: hubMs, key: 'workbench', noTools: true })
               : Promise.resolve({ ok: false, observation: '没有可用执行通道' }),
           raceMs,
         )

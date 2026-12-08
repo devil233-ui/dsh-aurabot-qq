@@ -374,8 +374,8 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: aurabot-wake
-        name: Aurabot · 自主工作间
-        description: 自主工作间专用：人格卡 + 标准模式的全套工具（不带规则卡）
+        name: Aurabot · 自主小房间
+        description: 自主小房间专用：人格卡 + 标准模式的全套工具（不带规则卡）
         order: 64
         plugins:
           - id: persona

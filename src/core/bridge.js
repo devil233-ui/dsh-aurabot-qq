@@ -112,7 +112,7 @@ export function createBridge({ ctx, getConfig, setConfig, hub, mods, log, versio
     const name = selfName(getConfig())
     return [
       // 2026-11-25：这里的 auray_qq_send 已移除。它绕过自主意识的冷却/插队/排队，
-      // 任何 DSH 会话都能用它替她发言；工作间需要说话时走 autonomy_say 那三道闸。
+      // 任何 DSH 会话都能用它替她发言；小房间需要说话时走 autonomy_say 那三道闸。
       defineTool({
         name: 'aurabot_status',
         description: `看看 QQ 上的「${name}」现在的状态：在不在线、心情、开着哪些模块。`,
