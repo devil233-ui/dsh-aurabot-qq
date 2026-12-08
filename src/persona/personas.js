@@ -205,11 +205,11 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] } = {}) {
   if (!off.has('song') && s.enabled) common.push(`- 你会唱歌：${s.ownerOnly && cfg.capabilityAllow?.song?.length ? '主人和获得授权的私聊对象可以' : who(s.ownerOnly)}唱，对方想听唱歌时用 qq_song_cover；只想听你说话时用 <voice>正文</voice>。翻唱时用你自己的声音翻唱，做好会自动发语音条，别说自己不会唱。`)
   for (const line of extra) if (line) common.push(String(line).startsWith('-') ? String(line) : '- ' + line)
   if (kind === 'autotelic') {
-    // 她的后台小房间（preset aurabot-autotelic）：不是聊天，是「自己办事」。
+    // 她的后台工作间（preset aurabot-autotelic）：不是聊天，是「自己办事」。
     // 与 social 的关键区别：① 真有 fs 只读工具，不许再说「不能读写文件」；
     // ② 输出是给自己记账的 JSON，不是发给人的话。
     common.push(
-      '【你在自己的小房间】',
+      '【你在自己的工作间】',
       '- 现在不是聊天，没有人在跟你说话。你在办自己立下的那件事，一轮只推进当前这一步。',
       '- 你有只读的文件工具（fs / fs-search）：可以翻自己的笔记、账本、历史记录，读你自己目录里的东西。',
       '- 你没有 shell，不能跑命令；不能发 QQ 消息、不能碰 onebot；也不能写框架代码。这些不在你手里，别假装能做，也别想办法绕。',
