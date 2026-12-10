@@ -156,6 +156,47 @@ export function selfEchoEntry(msg, { sentIds, now = Date.now() } = {}) {
   }
 }
 
+/**
+ * 把她自己刚发到群里的消息按真实发送顺序记进群聊上下文，避免生成耗时期间被群友插话后，
+ * 下一轮「之前在聊」漏掉她自己的发言导致时间线错位（如误把紧跟她后面的反应当成说别人）。
+ */
+export function botSentGroupEntry(message, { botQQ = '', messageId = '', now = Date.now(), hasUnfed = false } = {}) {
+  const segs = Array.isArray(message) ? message : []
+  const said = segs
+    .map((s) => {
+      const type = s && s.type
+      if (type === 'text') return String(s.data?.text || '')
+      if (type === 'image') return '[图片]'
+      if (type === 'file') return '[文件]'
+      if (type === 'record') return '[语音]'
+      return ''
+    })
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!said) return null
+  const rep = segs.find((s) => s && s.type === 'reply' && s.data?.id !== undefined)
+  return {
+    t: now,
+    uid: String(botQQ || ''),
+    nick: '你',
+    text: said.slice(0, 500),
+    at: false,
+    mid: String(messageId || ''),
+    direct: false,
+    replyId: rep ? String(rep.data.id) : '',
+    images: [],
+    stickers: [],
+    voicePromise: null,
+    voiceText: '',
+    self: true,
+    // 如果发送瞬间缓冲里已经有未喂给她的群友插话，则跟随它们保持 fed=false，确保下一轮按真实 QQ 顺序展示；
+    // 否则直接记为 fed=true，下一轮只出现在「之前在聊」末尾，不污染「刚才新说的」。
+    fed: !hasUnfed,
+  }
+}
+
 export function looksLikeSystemCard(text) {
   const s = String(text || '')
   if (s.length < 40) return false
@@ -1500,6 +1541,20 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       if (r && r.message_id !== undefined) {
         sentIds.add(String(r.message_id))
         if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value)
+      }
+      if (tgt.kind === 'group' && !sensitive) {
+        const buf = groupBuf.get(tgt.id) || []
+        const entry = botSentGroupEntry(message, {
+          botQQ: selfId || cfg.botQQ,
+          messageId: r?.message_id ?? '',
+          now: Date.now(),
+          hasUnfed: buf.some((x) => !x.fed && !x.inputRejected && !x.systemCard),
+        })
+        if (entry) {
+          buf.push(entry)
+          while (buf.length > 40) buf.shift()
+          groupBuf.set(tgt.id, buf)
+        }
       }
       bump('sent')
       recordDeliveryTypes(chatId, message)
@@ -3041,12 +3096,12 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         if (groupEntry.voiceText) msg.wakeText = groupEntry.voiceText
       }
       // 群里最近在聊的（窗口内最后几条）和她有多相关
-      const recentTexts = (groupBuf.get(msg.groupId) || []).filter((x) => now - x.t < pol.activeWindowSec * 1000).slice(-6).map((x) => x.text)
+      const recentTexts = (groupBuf.get(msg.groupId) || []).filter((x) => !x.self && now - x.t < pol.activeWindowSec * 1000).slice(-6).map((x) => x.text)
       let memScore = 0
       try { memScore = typeof memoryScore === 'function' ? memoryScore(recentTexts.join(' ')) : 0 } catch (error) {}
       // 这一条之前最近一条是不是她说的：判断「人呢」是不是在追问她（#182）
       const gbuf = groupBuf.get(msg.groupId) || []
-      const priorMsg = gbuf.length >= 2 ? gbuf[gbuf.length - 2] : null
+      const priorMsg = gbuf.slice(0, -1).filter((x) => !x.self).at(-1) || null
       const lastBotAt = (groupSaid.get(msg.groupId) || []).at(-1) || 0
       const decision = decideGroupReply({
         policy: pol,
@@ -3062,7 +3117,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         text: msg.wakeText,
         now,
         hour: new Date().getHours(),
-        recentTimes: (groupBuf.get(msg.groupId) || []).map((x) => x.t),
+        recentTimes: (groupBuf.get(msg.groupId) || []).filter((x) => !x.self).map((x) => x.t),
         interjectTimes: groupInterjects.get(msg.groupId) || [],
         botReplyTimes: groupSaid.get(msg.groupId) || [],
         mustTimes: groupMusts.get(msg.groupId) || [],
@@ -3320,7 +3375,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       return `[${i + 1 + refOffset}] ${line(x)}`
     })
     groupRefs.set(chat.groupId, refs)
-    const query = fresh.map((x) => x.text).filter(Boolean).join('\n')
+    const nonSelfFresh = fresh.filter((x) => !x.self)
+    const query = (nonSelfFresh.length ? nonSelfFresh : fresh).map((x) => x.text).filter(Boolean).join('\n')
     // 按每个人最后一次发言的先后排列，供记忆挑选最近的说话人。
     // 本号代发的消息不是「说话人」，挑最近说话人时要跳过
     const speakers = [...new Set(fresh.filter((x) => !x.self).map((x) => String(x.uid || '')).filter(Boolean).reverse())].reverse()
