@@ -197,6 +197,50 @@ export function botSentGroupEntry(message, { botQQ = '', messageId = '', now = D
   }
 }
 
+/**
+ * get_msg 与历史接口都拉不到引用消息时，从最近几天的本地 chatlog（YYYY-MM-DD.jsonl）按 chatId + mid 兜底找回原文。
+ */
+export function findQuoteInChatLog(dir, chatId, messageId, { botQQ = '', maxDays = 3 } = {}) {
+  const id = String(messageId || '').trim()
+  const cid = String(chatId || '').trim()
+  if (!dir || !cid || !id || id === '0') return null
+  let files = []
+  try {
+    files = readdirSync(dir)
+      .filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f))
+      .sort()
+      .reverse()
+      .slice(0, Math.max(1, Number(maxDays) || 3))
+  } catch {
+    return null
+  }
+  const selfStr = String(botQQ || '')
+  for (const file of files) {
+    let raw = ''
+    try { raw = readFileSync(join(dir, file), 'utf8') } catch { continue }
+    const lines = raw.split('\n')
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i].trim()
+      if (!line || !line.includes(id)) continue
+      let row = null
+      try { row = JSON.parse(line) } catch { continue }
+      if (!row || row.chatId !== cid || String(row.mid || '') !== id) continue
+      const text = String(row.text || '').trim()
+      if (!text) continue
+      const isBot = row.who === 'bot' || (Boolean(selfStr) && String(row.uid || '') === selfStr)
+      const uid = isBot ? selfStr : String(row.uid || '')
+      return {
+        time: Number(row.t) || 0,
+        uid,
+        who: isBot ? '你' : String(row.who || uid || '某人'),
+        text: text.slice(0, 300),
+        isBot,
+      }
+    }
+  }
+  return null
+}
+
 export function looksLikeSystemCard(text) {
   const s = String(text || '')
   if (s.length < 40) return false
@@ -2608,7 +2652,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       : [{ ...base, count: 30 }]
     for (const params of attempts) {
       try {
-        const r = await onebot.call(action, params, { timeoutMs: 8000, retries: 0 })
+        const r = await onebot.call(action, params, { timeoutMs: 10000, retries: 0 })
         const hit = (r?.messages || []).find((m) => String(m?.message_id ?? '') === id || String(m?.real_id ?? '') === id)
         if (hit) return hit
       } catch (error) {
@@ -2631,48 +2675,93 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       return cached
     }
     const out = { ok: false, who: '', uid: '', text: '', images: [], stickers: [], records: 0, isBot: false, at: 0, chatId, time: 0 }
+    let m = null
+    let fromHistory = false
     try {
-      const m = await onebot.call('get_msg', { message_id: Number(id) || id }, { timeoutMs: 5000, retries: 0 })
-      // 被引用那条消息的发生时间（QQ 给的是秒）。引用里要标出来，否则模型拿「今晚/昨天」
-      // 去对历史引用时会按当前时间算错（2026-11-04 实测：11-02 的话被当成「今晚」）。
-      out.time = Number(m?.time) || 0
-      const sender = m?.sender || {}
-      out.uid = String(sender.user_id ?? m?.user_id ?? '')
-      if (out.time && !historyVisible(chatId, out.uid, out.time)) return null
-      out.who = String(sender.card || sender.nickname || out.uid || '某人')
-      const kind = ctx?.groupId ? 'group' : 'private'
-      let parsed = parseMessageEvent({ message_type: kind, group_id: ctx?.groupId, user_id: out.uid, sender, message: m?.message ?? m?.raw_message ?? '' }, selfId, { faceName: faces.nameOf })
-      if (quoteNeedsHistory(parsed)) {
-        const hit = await quoteFromHistory(id, ctx)
-        if (hit) {
-          out.time ||= Number(hit?.time) || 0
-          const again = parseMessageEvent({ message_type: kind, group_id: ctx?.groupId, user_id: out.uid, sender: hit.sender || sender, message: hit.message ?? '' }, selfId, { faceName: faces.nameOf })
-          if (!quoteNeedsHistory(again)) parsed = again
-          else { parsed.images = [...(parsed.images || []), ...(again.images || [])]; parsed.stickers = [...(parsed.stickers || []), ...(again.stickers || [])] }
-        }
-      }
-      out.text = String(parsed.text || '').trim().slice(0, 300)
-      out.images = parsed.images || []
-      out.stickers = parsed.stickers || []
-      out.records = (parsed.records || []).length
-      // 引用的是一条合并转发：把里面的内容也拉出来。默认跟 forward.expandEarly 一起开——
-      // 她引用别人消息时能看到正文，但被引用消息里套的转发只是占位符，等于没看到。
-      if (parsed.forwards?.length && getConfig().forward?.expandEarly) {
-        const tmp = { forwards: parsed.forwards, images: [], stickers: [] }
-        const full = await expandForwards(tmp, String(parsed.text || ''), { timeoutMs: 5000 })
-        if (full) out.text = full.trim().slice(0, QUOTE_FORWARD_MAX_CHARS)
-        out.images = [...(out.images || []), ...tmp.images].slice(0, 4)
-        out.stickers = [...(out.stickers || []), ...tmp.stickers].slice(0, 4)
-      }
-      out.isBot = out.uid === String(selfId || getConfig().botQQ)
-      out.ok = true
-      out.at = Date.now()
+      m = await onebot.call('get_msg', { message_id: Number(id) || id }, { timeoutMs: 10000, retries: 1 })
     } catch (error) {
       log.debug(`引用消息没拉到（${id}）：`, error.message)
     }
+    if (!m) {
+      m = await quoteFromHistory(id, ctx)
+      fromHistory = Boolean(m)
+    }
+    if (m) {
+      try {
+        // 被引用那条消息的发生时间（QQ 给的是秒）。引用里要标出来，否则模型拿「今晚/昨天」
+        // 去对历史引用时会按当前时间算错（2026-11-04 实测：11-02 的话被当成「今晚」）。
+        out.time = Number(m?.time) || 0
+        const sender = m?.sender || {}
+        out.uid = String(sender.user_id ?? m?.user_id ?? '')
+        if (out.time && !historyVisible(chatId, out.uid, out.time)) return null
+        out.who = String(sender.card || sender.nickname || out.uid || '某人')
+        const kind = ctx?.groupId ? 'group' : 'private'
+        let parsed = parseMessageEvent({ message_type: kind, group_id: ctx?.groupId, user_id: out.uid, sender, message: m?.message ?? m?.raw_message ?? '' }, selfId, { faceName: faces.nameOf })
+        if (!fromHistory && quoteNeedsHistory(parsed)) {
+          const hit = await quoteFromHistory(id, ctx)
+          if (hit) {
+            out.time ||= Number(hit?.time) || 0
+            const again = parseMessageEvent({ message_type: kind, group_id: ctx?.groupId, user_id: out.uid, sender: hit.sender || sender, message: hit.message ?? '' }, selfId, { faceName: faces.nameOf })
+            if (!quoteNeedsHistory(again)) parsed = again
+            else { parsed.images = [...(parsed.images || []), ...(again.images || [])]; parsed.stickers = [...(parsed.stickers || []), ...(again.stickers || [])] }
+          }
+        }
+        out.text = String(parsed.text || '').trim().slice(0, 300)
+        out.images = parsed.images || []
+        out.stickers = parsed.stickers || []
+        out.records = (parsed.records || []).length
+        // 引用的是一条合并转发：把里面的内容也拉出来。默认跟 forward.expandEarly 一起开——
+        // 她引用别人消息时能看到正文，但被引用消息里套的转发只是占位符，等于没看到。
+        if (parsed.forwards?.length && getConfig().forward?.expandEarly) {
+          const tmp = { forwards: parsed.forwards, images: [], stickers: [] }
+          const full = await expandForwards(tmp, String(parsed.text || ''), { timeoutMs: 5000 })
+          if (full) out.text = full.trim().slice(0, QUOTE_FORWARD_MAX_CHARS)
+          out.images = [...(out.images || []), ...tmp.images].slice(0, 4)
+          out.stickers = [...(out.stickers || []), ...tmp.stickers].slice(0, 4)
+        }
+        out.isBot = out.uid === String(selfId || getConfig().botQQ)
+        out.ok = true
+        out.at = Date.now()
+      } catch (error) {
+        log.debug(`引用消息解析失败（${id}）：`, error.message)
+      }
+    }
+    if (!out.ok && ctx?.groupId) {
+      const hit = (groupBuf.get(String(ctx.groupId)) || []).find(
+        (x) => !x.inputRejected && !x.systemCard && String(x.mid || '') === id && String(x.text || '').trim(),
+      )
+      if (hit) {
+        const botQQ = String(selfId || getConfig().botQQ || '')
+        out.time = Number(hit.t) || 0
+        out.isBot = Boolean(hit.self) || (Boolean(botQQ) && String(hit.uid || '') === botQQ)
+        out.uid = out.isBot ? botQQ : String(hit.uid || '')
+        if (!historyVisible(chatId, out.uid, out.time)) return null
+        out.who = out.isBot ? '你' : String(hit.nick || out.uid || '某人')
+        out.text = String(hit.text || '').trim().slice(0, 300)
+        out.ok = true
+        out.at = Date.now()
+        log.debug(`引用消息由群聊缓冲兜底命中（${id}）`)
+      }
+    }
+    if (!out.ok && chatId) {
+      const hit = findQuoteInChatLog(chatDir(), chatId, id, { botQQ: selfId || getConfig().botQQ, maxDays: 3 })
+      if (hit) {
+        if (!historyVisible(chatId, hit.uid, hit.time)) return null
+        out.time = hit.time
+        out.uid = hit.uid
+        out.who = hit.who
+        out.text = hit.text
+        out.isBot = hit.isBot
+        out.ok = true
+        out.at = Date.now()
+        log.debug(`引用消息由本地流水兜底命中（${id}）`)
+      }
+    }
     if (!historyVisible(chatId, out.uid, out.time)) return null
-    if (quoteCache.size >= QUOTE_CACHE_MAX) quoteCache.delete(quoteCache.keys().next().value)
-    quoteCache.set(key, out)
+    if (out.ok) {
+      if (quoteCache.size >= QUOTE_CACHE_MAX) quoteCache.delete(quoteCache.keys().next().value)
+      quoteCache.set(key, out)
+    }
     return out
   }
 
