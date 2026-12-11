@@ -2240,7 +2240,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (outputScope.getStore().blocked && !outputScope.getStore().sent) return silenceTurn(chatId)
     if (opts.simulate) return items
     // 一条都没发出去：不记流水，她没说出口的话不能算说过
-    const receipt = { sentTypes: [...outputScope.getStore().sentTypes], queuedTypes: [...outputScope.getStore().queuedTypes] }
+    const receipt = { sentCount: sentItems.length, sentTypes: [...outputScope.getStore().sentTypes], queuedTypes: [...outputScope.getStore().queuedTypes] }
     if (!sentItems.length) return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), ...receipt }
     if (inGroup) {
       const gid = chatId.slice(6)

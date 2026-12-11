@@ -62,11 +62,28 @@ export function createBridge({ ctx, getConfig, setConfig, hub, mods, log, versio
         log.info(`${tag} 没发：内容是空的`)
         return { ok: false, message: '要说点什么' }
       }
-      await hub.deliver(t, String(text))
       const cfg = getConfig()
-      const outcome = !cfg.enabled ? '没发：总开关关着' : cfg.dryRun ? '试运行，只进了日志' : '已发'
-      log.info(`${tag} ${outcome}`)
-      return { ok: true, message: !cfg.enabled ? '总开关关着，没真发' : cfg.dryRun ? '试运行，只进了日志' : '发出去了' }
+      const receipt = await hub.deliver(t, String(text))
+      if (!cfg.enabled || cfg.dryRun) {
+        const outcome = !cfg.enabled ? '没发：总开关关着' : '试运行，只进了日志'
+        log.info(`${tag} ${outcome}`)
+        return { ok: true, message: !cfg.enabled ? '总开关关着，没真发' : '试运行，只进了日志' }
+      }
+      const sentCount = Number(receipt?.sentCount ?? (receipt?.sentTypes?.length || (String(receipt?.sent || '').trim() ? 1 : 0))) || 0
+      const queued = Boolean(receipt?.queuedTypes?.length)
+      const failed = Number(receipt?.failed || 0)
+      if (!sentCount || queued || failed) {
+        const message = sentCount
+          ? '部分消息已发送，其余消息等待补发或尚未确认送达'
+          : queued ? '消息已排队，尚未送达' : '消息未确认送达，请查看发送日志'
+        const outcome = sentCount
+          ? `部分已发（sent=${sentCount}, failed=${failed}, queued=${queued}）`
+          : queued ? '已排队，尚未送达' : `未送达（failed=${failed}）`
+        log.info(`${tag} ${outcome}`)
+        return { ok: false, sentCount, queued, failed, message }
+      }
+      log.info(`${tag} 已发`)
+      return { ok: true, message: '发出去了' }
     },
     /** 让她自己想一想再说（走她的人格和记忆）。to 填了就把她的回答发过去。 */
     think: async ({ prompt, to } = {}) => {
