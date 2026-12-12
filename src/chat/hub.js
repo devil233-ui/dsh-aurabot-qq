@@ -3456,12 +3456,20 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       need.forEach((x, i) => { x.quote = infos[i] })
     }
     const atLabel = (x) => x.at ? '@了你' : (x.atTargets?.length ? '@了' + x.atTargets.map((t) => `${t.name}(${t.qq})`).join('、') : '')
-    const line = (x) => `[${clockLabel(x.t)}] ${x.nick}(${x.uid})${atLabel(x)}${x.text ? '：' + x.text : ''}${x.quote ? ' ' + quoteInline(x.quote) : ''}`
+    const line = (x) => {
+      const body = `${x.text ? x.text : ''}${x.quote ? (x.text ? ' ' : '') + quoteInline(x.quote) : ''}`
+      const content = x.backgroundOnly ? '【背景消息，不是本轮请求】' + body : body
+      return `[${clockLabel(x.t)}] ${x.nick}(${x.uid})${x.backgroundOnly ? '' : atLabel(x)}${content ? '：' + content : ''}`
+    }
     // 新消息带编号，她想专门回某一条时可以引用；编号 → QQ 消息 ID 记下来，发的时候换成引用
     const refs = {}
-    const numbered = fresh.map((x, i) => {
-      if (x.mid && x.mid !== '0') refs[i + 1 + refOffset] = { mid: x.mid, uid: x.uid, direct: Boolean(x.direct) }
-      return `[${i + 1 + refOffset}] ${line(x)}`
+    let refNo = 0
+    const numbered = fresh.map((x) => {
+      // 本号自己刚发的话只用来对齐时间线（#733），不是这一轮的请求：不编号、不记 refs，标成背景
+      if (x.self) return line({ ...x, backgroundOnly: true })
+      refNo += 1
+      if (x.mid && x.mid !== '0') refs[refNo + refOffset] = { mid: x.mid, uid: x.uid, direct: Boolean(x.direct) }
+      return `[${refNo + refOffset}] ${line(x)}`
     })
     groupRefs.set(chat.groupId, refs)
     const nonSelfFresh = fresh.filter((x) => !x.self)

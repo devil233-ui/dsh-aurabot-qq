@@ -32,7 +32,8 @@ function fakePng(w, h, salt = 0) {
 // 「模型」脚本
 async function brain({ preset, text, images, callTool }) {
   // 脚本按聊天内容匹配分支；时间/记忆/心情等上下文提示由独立回归检查，不当作用户新说的话。
-  text = text.split('\n').filter(line => !line.startsWith('【当前本机时间】') && !line.startsWith('（你现在')).join('\n')
+  // 标成背景的消息（本号自己刚发的回执等）只是时间线，不是这一轮谁在请求：假模型按关键词匹配时不能把它们当指令
+  text = text.split('\n').filter(line => !line.startsWith('【当前本机时间】') && !line.startsWith('（你现在') && !line.includes('【背景消息，不是本轮请求】')).join('\n')
   // 记忆等上下文可能整段挂在用户消息前面：从聊天正文那行截断
   const chatLine = text.match(/【(?:私聊|群聊)[\s\S]*$/)
   if (chatLine) text = chatLine[0]
