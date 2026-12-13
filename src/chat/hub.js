@@ -3982,7 +3982,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     // 仅在私聊/群聊新消息尾部追加轻量人格对照提醒，不改历史、系统提示或工具定义，保持可缓存前缀稳定。
     const requestSource = requestIdentity(getConfig(), [senderId, ...(opts.extraSenders || [])])
     if (chat.kind === 'group' || chat.kind === 'private') {
-      content = [...content, { type: 'text', text: requestSource.note }, { type: 'text', text: PERSONA_REMINDER_LINE }]
+      const pr = getConfig().chat?.personaReminder
+      const reminderText = pr?.enabled === false ? '' : (String(pr?.text ?? '').trim() || PERSONA_REMINDER_LINE)
+      content = [...content, { type: 'text', text: requestSource.note }, ...(reminderText ? [{ type: 'text', text: reminderText }] : [])]
     }
     content = cleanContent(content)
     content = await seedHistoryOnce(sessionId, chat, content)

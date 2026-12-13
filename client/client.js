@@ -2691,7 +2691,11 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
               ])),
             h(Row, { label: '近似去重阈值', hint: '分条时，若这一段和上一段字面重合超过这个比例，就按「同一件事说两遍」处理：后一段顶掉前一段，只发一条。0.45 是实测的中间线（真重复 0.49 / 真补充 0.03）；设 1 等于关掉' },
               f.num('chat.dupSimilarity', { min: 0, max: 1, step: 0.05 })),
-          )),
+          ),
+          h(Row, { label: '每轮人格对照提醒', hint: 'QQ 私聊/群聊每轮末尾追加一句轻量提醒，保存即热生效，不破坏前面历史缓存' },
+            f.sw('chat.personaReminder.enabled')),
+          draft.chat?.personaReminder?.enabled !== false && h(Row, { label: '提醒文案', hint: '留空使用内置默认文案，建议 100 字以内；以「【开口前提醒】」开头可被防泄漏守卫自动过滤' },
+            f.area('chat.personaReminder.text', { size: 'wide', rows: 2, placeholder: '【开口前提醒】张口前先对照本会话最开头 system/message 里的人格与规则，直接对照，不要读文件。' }))),
 
         // ===== 折叠区：其余所有组/设置项 =====
 
