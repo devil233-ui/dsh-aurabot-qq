@@ -241,6 +241,8 @@ export function findQuoteInChatLog(dir, chatId, messageId, { botQQ = '', maxDays
   return null
 }
 
+export const PERSONA_REMINDER_LINE = '【开口前提醒】张口前先对照本会话最开头 system/message 里的人格与规则，直接对照，不要读文件。'
+
 export function looksLikeSystemCard(text) {
   const s = String(text || '')
   if (s.length < 40) return false
@@ -3976,11 +3978,13 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       const lines = earlier.map((x) => `${clockLabel(x.at)} 你：${x.text}`)
       content = [{ type: 'text', text: `【你之前在这个聊天里主动说过（是在别处安排下发的，这里的人都看到了）】\n${lines.join('\n')}\n` }, ...content]
     }
-    // 群聊、私聊、图片、主动搭话和插话都从这里经过；时间只进本轮内容。
-    // 只追加到新消息尾部，不改历史、系统提示或工具定义，保持可缓存前缀稳定。
+    // 群聊、私聊、图片、主动搭话和插话都从这里经过；宿主预设已挂载 dsh-time-context，不再重复追加【当前本机时间】。
+    // 仅在私聊/群聊新消息尾部追加轻量人格对照提醒，不改历史、系统提示或工具定义，保持可缓存前缀稳定。
     const requestSource = requestIdentity(getConfig(), [senderId, ...(opts.extraSenders || [])])
-    if (chat.kind === 'group' || chat.kind === 'private') content = [...content, { type: 'text', text: requestSource.note }]
-    content = cleanContent([...content, { type: 'text', text: currentTimeLine() }])
+    if (chat.kind === 'group' || chat.kind === 'private') {
+      content = [...content, { type: 'text', text: requestSource.note }, { type: 'text', text: PERSONA_REMINDER_LINE }]
+    }
+    content = cleanContent(content)
     content = await seedHistoryOnce(sessionId, chat, content)
     const admitted = await admit(agent, content)
     for (const block of admitted.filter((c) => c.type === 'text')) {

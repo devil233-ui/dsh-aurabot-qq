@@ -62,8 +62,8 @@ const RUNTIME_CONTEXT_STANDALONE = /^(?:Current (?:runtime context|working direc
 // 插件自己每轮还会追加一行中文【当前本机时间】（src/chat/time-context.js）；它同样不是提示词复读，
 // 而且不在 fingerprint 来源里，必须按行前缀直接拦（2026-11-15 私聊事故：整行被当正文发出）。
 // 注意：matchAll 会沿用共享 /g 正则的 lastIndex，这里用源头字符串每次新建。
-const TIME_CONTEXT_HEAD_SOURCE = '^[ \\t]*(?:Time sampled while preparing turn \\d+, step \\d+:|【当前本机时间】)'
-const TIME_CONTEXT_LINE = /^(?:Time sampled while preparing turn \d+, step \d+:|Browser time zone for this request:|Elapsed since the preceding (?:model-visible message|step context):|【当前本机时间】)/
+const TIME_CONTEXT_HEAD_SOURCE = '^[ \\t]*(?:Time sampled while preparing turn \\d+, step \\d+:|【当前本机时间】|【开口前提醒】)'
+const TIME_CONTEXT_LINE = /^(?:Time sampled while preparing turn \d+, step \d+:|Browser time zone for this request:|Elapsed since the preceding (?:model-visible message|step context):|【当前本机时间】|【开口前提醒】)/
 // memsearch 插件每轮还会在上下文最前面挂一行可用性提示（[memsearch] Recall available …）。
 // 它不是提示词复读、也不在 fingerprint 来源里，模型复述时会原样当正文发出去（2026-11-23 私聊）。
 const MEMSEARCH_LINE = /^\[memsearch\]\s*Recall available\b/i
