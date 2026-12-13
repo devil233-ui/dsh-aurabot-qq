@@ -2325,6 +2325,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
 
   // DSH 的回调，不在收消息那条异步链上：按这个会话所属的人格固定，回复和流水才记到对的人格
   function onSessionEvent(session, event) {
+    if (!event || event.data?.crematorCopy) return
     const key = sessionKey(session && session.id)
     // 回合结束时内存映射可能已空（刚重启），退回持久化的映射，别把这一轮丢了（#159）。
     // 中间段也一样要兜底：重启后第一段正文可能早于 turn/end 到达，拿不到 chatId 就整段丢了。

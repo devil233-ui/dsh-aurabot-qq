@@ -42,7 +42,7 @@ export function createReplyStatus({ directory = dataDir('reply-status'), chatOfS
     candidates.set(key, value)
   }
   function onEvent(session, event) {
-    if (disposed || !session?.id || !event) return
+    if (disposed || !session?.id || !event || event.data?.crematorCopy) return
     const key = sessionKey(session.id)
     if (!validKey(key)) return
     if (event.type === 'turn/start') {

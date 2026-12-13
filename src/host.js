@@ -1263,6 +1263,9 @@ export function apply(ctx) {
   // ---------- 盯会话：一轮结束就发回 QQ ----------
   ctx.effect(() => {
     const off = ctx.on('session/event', (session, event) => {
+      // cremator-dsh 压缩上下文时会把保留下来的历史消息打上 crematorCopy: true 重新追加进会话，
+      // 不能当作本轮实时聊天事件（否则会把历史回复全拼进本轮出站、并污染说话人/用量/稿件状态）。
+      if (event?.data?.crematorCopy) return
       try { replyStatus.onEvent(session, event) } catch {}
       try {
         hub.onSessionEvent(session, event)
