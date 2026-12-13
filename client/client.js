@@ -10591,6 +10591,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       }, [identity])
       if (result?.identity !== identity) return null
       const status = result.value
+      if (status.state !== 'edited' && status.reason === 'not-edited') return null
       const reasons = {
         edited: '已采用精简后的回复', 'below-threshold': '篇幅较短，无需精简',
         timeout: '精简等待超时，保留原稿', cancelled: '精简被取消，保留原稿',
