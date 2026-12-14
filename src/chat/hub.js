@@ -160,7 +160,7 @@ export function selfEchoEntry(msg, { sentIds, now = Date.now() } = {}) {
  * 把她自己刚发到群里的消息按真实发送顺序记进群聊上下文，避免生成耗时期间被群友插话后，
  * 下一轮「之前在聊」漏掉她自己的发言导致时间线错位（如误把紧跟她后面的反应当成说别人）。
  */
-export function botSentGroupEntry(message, { botQQ = '', messageId = '', now = Date.now(), hasUnfed = false } = {}) {
+export function botSentGroupEntry(message, { botQQ = '', messageId = '', now = Date.now(), hasUnfed = false, maxChars = 500 } = {}) {
   const segs = Array.isArray(message) ? message : []
   const said = segs
     .map((s) => {
@@ -181,7 +181,7 @@ export function botSentGroupEntry(message, { botQQ = '', messageId = '', now = D
     t: now,
     uid: String(botQQ || ''),
     nick: '你',
-    text: said.slice(0, 500),
+    text: said.slice(0, Number.isFinite(Number(maxChars)) && Number(maxChars) > 0 ? Math.floor(Number(maxChars)) : 500),
     at: false,
     mid: String(messageId || ''),
     direct: false,
@@ -724,7 +724,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       mkdirSync(dir, { recursive: true })
       const forgotten = String(chatId).startsWith('private:') && getConfig().memory?.enabled && getConfig().memory?.instantCommands !== false && parseMemoryCommand(text)?.action === 'forget'
       const pics = chatImageRefs(images)
-      const row = { t: timestamp, chatId, who, ...(uid ? { uid: String(uid) } : {}), text: redact(String(text).slice(0, 500)), ...(mid ? { mid: String(mid) } : {}), ...(pics.length ? { images: pics } : {}), ...(via ? { via } : {}), ...(proactive ? { proactive } : {}), ...(interaction?.length ? { interaction: [...new Set(interaction.map(String))] } : {}), ...(forgotten ? { forgottenAt: Date.now() } : {}) }
+      const chatlogMax = Number(getConfig().chat?.chatlogMaxChars) || 3500
+      const row = { t: timestamp, chatId, who, ...(uid ? { uid: String(uid) } : {}), text: redact(String(text).slice(0, chatlogMax)), ...(mid ? { mid: String(mid) } : {}), ...(pics.length ? { images: pics } : {}), ...(via ? { via } : {}), ...(proactive ? { proactive } : {}), ...(interaction?.length ? { interaction: [...new Set(interaction.map(String))] } : {}), ...(forgotten ? { forgottenAt: Date.now() } : {}) }
       appendFileSync(join(dir, `${day}.jsonl`), JSON.stringify(row) + '\n', 'utf8')
       chatLogRevision++
       try { hooks?.journal?.({ ...row, ...(originId ? { originId } : {}) }) } catch (error) { log.warn('流水通知失败：', error.message) }
@@ -1330,9 +1331,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
    * 这样 <sticker:…> 会真的发表情，不会把标签原样发到 QQ。
    */
   async function sendSlowNotice(chatId, text, isCurrent) {
-    const parsed = parseReply(text, cleaningFor(chatId))
-    if (parsed.silent) return
     const cfg = getConfig()
+    const parsed = parseReply(text, { ...cleaningFor(chatId), maxBubbleChars: cfg.chat?.maxBubbleChars })
+    if (parsed.silent) return
     const items = cfg.stickers.limitTagged && parsed.items.some((i) => i.kind === 'sticker')
       && !(cfg.stickers.keywordExemption && preserveReplyStickers(parsed.items)) && random() >= cfg.stickers.autoChance
       ? parsed.items.filter((i) => i.kind !== 'sticker') : parsed.items
@@ -1552,7 +1553,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       if (!message.length) return settleOutboundFailed(verdict)
     }
     // 熔断：模型失控时别把整段原样交给 OneBot（2026-11-13 08:02 那 48263 字「在吗」）。
-    const capped = capOutboundSegments(message)
+    const capped = capOutboundSegments(message, cfg.chat?.maxOutboundChars)
     if (capped.trimmed) {
       const kept = capped.message.filter((seg) => seg.type === 'text').reduce((n, seg) => n + String(seg.data?.text || '').length, 0)
       log.warn(`出站正文超长，已截断 → ${chatId}：${capped.total} 字 → ${kept} 字`)
@@ -1595,6 +1596,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           messageId: r?.message_id ?? '',
           now: Date.now(),
           hasUnfed: buf.some((x) => !x.fed && !x.inputRejected && !x.systemCard),
+          maxChars: cfg.chat?.chatlogMaxChars || 3500,
         })
         if (entry) {
           buf.push(entry)
@@ -2166,7 +2168,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       }
       text = guarded.text
     }
-    const r = parseReply(text, { ...cleaningFor(chatId), voice: opts.voice === true })
+    const r = parseReply(text, { ...cleaningFor(chatId), voice: opts.voice === true, maxBubbleChars: cfg.chat?.maxBubbleChars })
     if (r.silent) return silenceTurn(chatId)
     let items = r.items
     // 分条发出的中间段（chat.everyStep）：只发她当时说的原话，不做语音转换、不补表情、不按概率改形态，

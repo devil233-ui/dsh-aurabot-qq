@@ -2695,7 +2695,13 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           h(Row, { label: '每轮人格对照提醒', hint: 'QQ 私聊/群聊每轮末尾追加一句轻量提醒，保存即热生效，不破坏前面历史缓存' },
             f.sw('chat.personaReminder.enabled')),
           draft.chat?.personaReminder?.enabled !== false && h(Row, { label: '提醒文案', hint: '留空使用内置默认文案，建议 100 字以内；以「【开口前提醒】」开头可被防泄漏守卫自动过滤' },
-            f.area('chat.personaReminder.text', { size: 'wide', rows: 2, placeholder: '【开口前提醒】张口前先对照本会话最开头 system/message 里的人格与规则，直接对照，不要读文件。' }))),
+            f.area('chat.personaReminder.text', { size: 'wide', rows: 2, placeholder: '【开口前提醒】张口前先对照本会话最开头 system/message 里的人格与规则，直接对照，不要读文件。' })),
+          h(Row, { label: '出站单条上限（字）', hint: '单条发往 QQ 的正文总字数上限，超长会被截断（默认 3500，保存即热生效）' },
+            f.num('chat.maxOutboundChars', { min: 200, max: 20000, step: 100 })),
+          h(Row, { label: '单条气泡拆分上限（字）', hint: '非代码块单条文字超过此字数自动拆成多条气泡，合并气泡时也不会重新粘超此上限（默认 1000）' },
+            f.num('chat.maxBubbleChars', { min: 200, max: 10000, step: 100 })),
+          h(Row, { label: '流水落盘上限（字）', hint: '写入 chatlog/*.jsonl 与群聊本号回执缓冲的单条最大字数（默认 3500，与出站对齐）' },
+            f.num('chat.chatlogMaxChars', { min: 200, max: 20000, step: 100 }))),
 
         // ===== 折叠区：其余所有组/设置项 =====
 

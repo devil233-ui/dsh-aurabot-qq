@@ -849,6 +849,7 @@ export function parseReply(text, options) {
     const value = stripSilenceMarks(stripMarkdown(tidyPunctuation(raw)))
     return { silent: !value, items: value ? [{ kind: 'voice', value }] : [] }
   }
+  const maxBubbleChars = Number.isFinite(Number(options?.maxBubbleChars)) && Number(options.maxBubbleChars) > 0 ? Math.floor(Number(options.maxBubbleChars)) : MAX_BUBBLE_CHARS
   const items = []
   let replyTo = '' // 等着挂到下一条气泡上的「引用回复」编号
   const attach = (from) => {
@@ -867,7 +868,7 @@ export function parseReply(text, options) {
     let m
     while ((m = re.exec(part)) !== null) {
       let from = items.length
-      pushText(items, part.slice(last, m.index))
+      pushText(items, part.slice(last, m.index), maxBubbleChars)
       attach(from)
       from = items.length
       if (m[0].startsWith('<poke')) {
@@ -891,7 +892,7 @@ export function parseReply(text, options) {
       last = re.lastIndex
     }
     const from = items.length
-    pushText(items, part.slice(last))
+    pushText(items, part.slice(last), maxBubbleChars)
     attach(from)
   }
   // 一轮最多引用一次，多的去掉（大多数时候正常发就好）
@@ -902,14 +903,14 @@ export function parseReply(text, options) {
     quoted = true
   }
   if (items.length === 0) return { silent: true, items: [] }
-  return { silent: false, items: capBubbles(items) }
+  return { silent: false, items: capBubbles(items, maxBubbleChars) }
 }
 
 const MAX_BUBBLES = 5
 export const MAX_BUBBLE_CHARS = 1000
 
 /** 优先合并靠后的相邻文字，尽量收在 5 条内；不把分段重新粘成 > MAX_BUBBLE_CHARS 的巨型单条。 */
-function capBubbles(items) {
+function capBubbles(items, maxBubbleChars = MAX_BUBBLE_CHARS) {
   let excess = items.filter(item => item.kind === 'text').length - MAX_BUBBLES
   if (excess <= 0) return items
 
@@ -920,7 +921,7 @@ function capBubbles(items) {
     const curLen = joinPrevious.has(i + 1) ? suffixLen : String(items[i].value || '').length
     const prev = items[i - 1]
     if (items[i].kind === 'text' && !items[i].replyTo && prev.kind === 'text'
-      && String(prev.value || '').length + 1 + curLen <= MAX_BUBBLE_CHARS) {
+      && String(prev.value || '').length + 1 + curLen <= maxBubbleChars) {
       joinPrevious.add(i)
       suffixLen = String(prev.value || '').length + 1 + curLen
       excess--
@@ -1035,7 +1036,7 @@ export function itemsToLine(items, resolveSticker = () => null) {
     .join(' ')
 }
 
-function pushText(items, s) {
+function pushText(items, s, maxBubbleChars = MAX_BUBBLE_CHARS) {
   // 写坏的引用标签直接去掉；混在正文里的沉默标记也全部剥掉，整行只剩标记时按沉默跳过。
   const raw = String(s || '').replace(/<\/?reply[^>]*>/g, '')
   const t = stripSilenceMarks(stripMarkdown(tidyPunctuation(raw)))
@@ -1045,7 +1046,7 @@ function pushText(items, s) {
   const lines = isCode ? [t] : splitLines(t)
   for (const line of lines) {
     if (isSilence(line)) continue
-    const chunks = !isCode && line.length > MAX_BUBBLE_CHARS ? splitLongText(line, MAX_BUBBLE_CHARS) : [line]
+    const chunks = !isCode && line.length > maxBubbleChars ? splitLongText(line, maxBubbleChars) : [line]
     for (const chunk of chunks) if (!isSilence(chunk)) items.push({ kind: 'text', value: chunk })
   }
 }

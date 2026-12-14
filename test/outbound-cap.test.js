@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MAX_OUTBOUND_CHARS, MAX_BUBBLE_CHARS, capOutboundSegments, parseReply } from '../src/chat/reply.js'
+import { normalize } from '../src/core/config.js'
+import { botSentGroupEntry } from '../src/chat/hub.js'
 
 const text = (value) => ({ type: 'text', data: { text: value } })
 const quote = { type: 'reply', data: { id: '42' } }
@@ -77,4 +79,33 @@ test('2800+ 字连续多段拆成多条 <= 1000 字气泡且不被 capBubbles �
   assert.equal(parsed.silent, false)
   assert.ok(parsed.items.length >= 3)
   for (const it of parsed.items) assert.ok(it.value.length <= MAX_BUBBLE_CHARS, `bubble length ${it.value.length} > ${MAX_BUBBLE_CHARS}`)
+})
+
+test('config.normalize 提供三项字数上限默认值并执行上下界夹取', () => {
+  const def = normalize({}).chat
+  assert.equal(def.maxOutboundChars, 3500)
+  assert.equal(def.maxBubbleChars, 1000)
+  assert.equal(def.chatlogMaxChars, 3500)
+
+  const empty = normalize({ chat: { maxOutboundChars: '', maxBubbleChars: null } }).chat
+  assert.equal(empty.maxOutboundChars, 3500)
+  assert.equal(empty.maxBubbleChars, 1000)
+
+  const clamped = normalize({ chat: { maxOutboundChars: 99999, maxBubbleChars: 50, chatlogMaxChars: 5000 } }).chat
+  assert.equal(clamped.maxOutboundChars, 20000)
+  assert.equal(clamped.maxBubbleChars, 200)
+  assert.equal(clamped.chatlogMaxChars, 5000)
+})
+
+test('parseReply 支持通过 maxBubbleChars 自定义单条气泡拆分与合并上限', () => {
+  const text = Array.from({ length: 6 }, (_, i) => `段${i + 1}：${'测'.repeat(210)}`).join('\n\n')
+  const parsed = parseReply(text, { maxBubbleChars: 400 })
+  assert.equal(parsed.silent, false)
+  assert.ok(parsed.items.length >= 4)
+  for (const it of parsed.items) assert.ok(it.value.length <= 400, `bubble length ${it.value.length} > 400`)
+})
+
+test('botSentGroupEntry 支持自定义 maxChars（对齐 chatlogMaxChars）', () => {
+  const long = botSentGroupEntry([{ type: 'text', data: { text: '字'.repeat(4000) } }], { maxChars: 3500 })
+  assert.equal(long.text.length, 3500)
 })
