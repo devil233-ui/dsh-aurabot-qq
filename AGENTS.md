@@ -175,3 +175,14 @@ curl -s -X POST http://10.8.0.10:3301/aurabot/api/save \
 - **出站长文拆条与上限**（`369594dd` / `2312928e`）：`reply.js` 中 `MAX_OUTBOUND_CHARS = 3500`、`MAX_BUBBLE_CHARS = 1000`；非代码块超 1000 字按空行/换行/标点拆成多条气泡，且 `capBubbles` 合并时保护不重新粘超 1000 字。
 - **DSH 缓存与提示词边界（实测）**：改 `system/message`（人格卡、`personas.js`、模块 `api.rule()`）走 `systemPromptUpdate: "in-history"` 追加，**老会话下一轮自动生效且不打穿前面几十万前缀缓存**；但 `deepseek-official` 下工具声明走 `addition-only`，**修改已有工具定义或移除工具会打穿前缀缓存**。
 - **市场模块不可直接手改**：9 个来自模块市场的模块（`little-notes`、`webdig`、`nickname-memory`、`file-inbox`、`history-vault`、`meme-wiki`、`room3d`、`local-diary`、`persona-lab`）升级会被整目录覆盖；只有自研模块（`mc-inject`、`qq-peek`、`memory`、`room` 等）可直接改。
+
+## 14. 2026-12-07 ~ 12-14 关键修复与面板演进
+
+- **群聊时间线与引用加固**（`6ef1b3a1` / `b9e35797` / `3e5d6250`，上游 PR #733 已合并）：本号群回执记入 `groupBuf` 且仅作背景时间线（`backgroundOnly`，不占编号与 `refs`）；`quotedInfo()` 放宽 `get_msg` 超时至 10s + 重试 1 次 + 本地回退链（`quoteFromHistory` → `groupBuf` → 近 3 天 `chatlog`），且不再缓存 `{ ok: false }`。
+- **桥接发送回执校验**（`77ed2ccb`）：`bridge.ops.send()` 检查 `hub.deliver()` 返回的实际投递状态（区分已发送 / 部分成功 / 已排队 / 失败），不再把未送达或仅排队的消息误报成功。
+- **每轮人格对照提醒与去重时间**（`af34c8a4` / `80792e65`）：关闭重复的 `【当前本机时间】` 注入（已有 `@deepseek-ai/dsh-time-context`），改为 QQ 私聊/群聊每轮末尾注入可配置 `chat.personaReminder`（面板「一条消息怎么变成回复」可开关与编辑文案）。
+- **隐藏未精简「原稿」折叠条**（`92c6d744`）：`client/client.js` 的 `ReplyDraftStatus` 对 `state !== 'edited' && reason === 'not-edited'` 返回 `null`，仅在经过改写或有明确跳过/失败原因时显示。
+- **忽略 `crematorCopy` 压缩回放事件**（`3cee1a22`）：`cremator-dsh` 压缩上下文时会重放保留的历史消息并附带 `event.data.crematorCopy: true` 与当前 `turn` 号；现已在 `src/host.js`、`src/chat/hub.js`、`src/core/reply-status.js` 入口统一跳过，防止历史回复被当成本轮正文拼进出站。
+- **回合 `chatId` 快照定址**（`3ebde624`，同步上游 #687）：`pushToSession` 在回合开始时记录 `st.chatId`，`onSessionEvent` 按「本轮快照 > 内存映射 > `sessions.json`」优先级反查，防中途映射变动导致丢消息或发串。
+- **面板思考强度补齐 7 档**（`6faf7fee`，已提上游 PR #756）：`client/client.js`、`src/core/config.js`（`VISION_EFFORTS`）、`src/chat/chat-model.js`（`CHAT_MODEL_EFFORTS`）补齐 `off / minimal / low / medium / high / xhigh / max` 全部 7 档，底层 `pickReasoningEffort` 仍按模型能力元数据自动收敛。
+- **其他**：`readBody` 改为整块 `Buffer.concat` UTF-8 解码修乱码并放宽消息合并滑块上限（`df89a1fc`）；「工作间」文案改称「小房间」（`autotelic` 保留「工作间」，`27bf5015` / `b1aa5e12`）；上游仓库在 GitHub 已迁址 `aureth-labs/dsh-aurabot`。
