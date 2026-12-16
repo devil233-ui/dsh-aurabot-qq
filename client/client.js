@@ -2800,7 +2800,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const [add, setAdd] = useState({ kind: 'private', id: '', sel: '' })
       const key = (m) => m.provider + '::' + m.model
       const val = (s) => (s && s.provider && s.model ? s.provider + '::' + s.model : '')
-      const toSel = (v) => { const [p, ...m] = v.split('::'); return v ? { provider: p, model: m.join('::'), reasoningEffort: '' } : { provider: '', model: '', reasoningEffort: '' } }
+      const toSel = (v, prev) => { const [p, ...m] = v.split('::'); return v ? { provider: p, model: m.join('::'), reasoningEffort: prev?.reasoningEffort || '' } : { provider: '', model: '', reasoningEffort: '' } }
       const base = [{ value: '', label: '跟随全局模型', desc: '上面「聊天用的模型」' }].concat((list || []).map((m) => ({ value: key(m), label: m.name, desc: m.provider, group: m.provider })))
       const optsFor = (v) => (v && !base.some((o) => o.value === v) ? base.concat([{ value: v, label: v.split('::').slice(1).join('::'), desc: '（DSH 里没找到）' }]) : base)
       const setCm = (patch) => setDraft(setPath(draft, 'chatModels', { ...cm, ...patch }))
@@ -2817,8 +2817,12 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const globalModel = draft.model || {}
       const EFFORTS = [
         { value: '', label: '跟随默认' },
-        { value: 'low', label: '低（快）' },
+        { value: 'off', label: '关' },
+        { value: 'minimal', label: '极低' },
+        { value: 'low', label: '低' },
+        { value: 'medium', label: '中' },
         { value: 'high', label: '高' },
+        { value: 'xhigh', label: '超高' },
         { value: 'max', label: '最高' },
       ]
       const modelOf = (sel) => ({ provider: (sel && sel.provider) || globalModel.provider || '', model: (sel && sel.model) || globalModel.model || '' })
@@ -2841,8 +2845,12 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         setDraft(setPath(draft, 'chatEfforts', cur))
       }
       return h(Card, { title: '按聊天选模型 / 思考强度', desc: '顺序：这个私聊 > 这个群 > 所有私聊 / 所有群的默认 > 上面的全局模型。没选的一级就用下一级；选的模型在 DSH 里找不到时也自动退回。单个聊天的「思考强度」按「聊天 + 当前模型」各存一份（和 /effort 命令是同一份配置）。只有你能在这里改，聊天里的人换不了。换了之后从那个聊天的下一条消息起生效。' },
-        h(Row, { label: '私聊默认模型' }, h(Select, { value: val(cm.privateDefault), width: 280, options: optsFor(val(cm.privateDefault)), onChange: (v) => setCm({ privateDefault: toSel(v) }) })),
-        h(Row, { label: '群聊默认模型' }, h(Select, { value: val(cm.groupDefault), width: 280, options: optsFor(val(cm.groupDefault)), onChange: (v) => setCm({ groupDefault: toSel(v) }) })),
+        h(Row, { label: '私聊默认模型' },
+          h(Select, { value: val(cm.privateDefault), width: 280, options: optsFor(val(cm.privateDefault)), onChange: (v) => setCm({ privateDefault: toSel(v, cm.privateDefault) }) }),
+          val(cm.privateDefault) ? h(Select, { value: cm.privateDefault?.reasoningEffort || '', width: 140, options: EFFORTS, onChange: (eff) => setCm({ privateDefault: { ...cm.privateDefault, reasoningEffort: eff } }) }) : null),
+        h(Row, { label: '群聊默认模型' },
+          h(Select, { value: val(cm.groupDefault), width: 280, options: optsFor(val(cm.groupDefault)), onChange: (v) => setCm({ groupDefault: toSel(v, cm.groupDefault) }) }),
+          val(cm.groupDefault) ? h(Select, { value: cm.groupDefault?.reasoningEffort || '', width: 140, options: EFFORTS, onChange: (eff) => setCm({ groupDefault: { ...cm.groupDefault, reasoningEffort: eff } }) }) : null),
         h('div', { style: { marginTop: 8 } }, h(Btn, { small: true, kind: 'ghost', onClick: () => setOpen(!open) }, (open ? '收起' : '展开') + '单个 QQ / 群的例外（' + rows.length + '）')),
         open ? h('div', { style: { marginTop: 8 } },
           rows.length === 0 ? h('div', { className: 'ab-muted', style: { marginBottom: 10 } }, '还没有单独设置的 QQ 或群。') :
