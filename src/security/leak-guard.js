@@ -283,9 +283,12 @@ export function promptFingerprint(sources = [], userText = '') {
       if (/口头禅|常用语|常挂在嘴边/.test(line)) continue
       const chars = normalizeForMatch(line).chars
       // 20 字和 18 字两种 shingle：短一点的复读片段/被标点打断的也能拦住，误伤靠 18 字下限控制。
+      // 跳过数字占比过高（非数字不足 8 字）的窗口：B 站动态号、Snowflake ID、订单号等
+      // 18–19 位纯数字（以及紧贴「动态号」等短前缀的边界窗口）不是系统提示词规则，避免被误删。
       for (const size of [PROMPT_MATCH_LENGTH, PROMPT_MATCH_LENGTH - 2]) {
         for (let i = 0; i + size <= chars.length; i++) {
           const gram = chars.slice(i, i + size).join('')
+          if (gram.replace(/\d/g, '').length < 8) continue
           if (!excluded.includes(gram)) grams.add(gram)
         }
       }
