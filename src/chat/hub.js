@@ -3276,9 +3276,13 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       }
     }
     if (disposed || wasCleared()) return
-    if ((msg.kind === 'private' || msg.mentioned || isOwner(cfg, msg.userId)) && isSlashCommand(msg.text)) {
+    if (isSlashCommand(msg.text)) {
       if (groupEntry) groupBuf.set(msg.groupId, (groupBuf.get(msg.groupId) || []).filter((entry) => entry !== groupEntry))
-      await sendSegments(msg.chatId, [{ type: 'text', data: { text: '没有识别到这个聊天命令，没有执行任何操作。' } }], '未识别的聊天命令')
+      // 群里未 @ 她且不认识的 /命令多半是发给群内其他机器人的（如 /删除闹钟 1），
+      // 即使发话人是主人也只静默跳过、不抢答也不交给模型插话；私聊或明确 @ 她时照常提示。
+      if (msg.kind === 'private' || msg.mentioned) {
+        await sendSegments(msg.chatId, [{ type: 'text', data: { text: '没有识别到这个聊天命令，没有执行任何操作。' } }], '未识别的聊天命令')
+      }
       return
     }
 
