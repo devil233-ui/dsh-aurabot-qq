@@ -158,6 +158,26 @@
             name: '@deepseek-ai/dsh-tool-jobs'
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
+          # 子代理委派（含模型白名单选择，允许派 wb 等低价模型子代理；群聊非主人轮由群闸自动拦截）
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelectionSettings: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
     # 子智能体专用：插件 hub.runSubagentTurn 派活时指定（request.agentPreset）。
     # 不带人格（DSH 默认编程助手身份更适合执行自足任务书），只给本机操作工具；
     # 父级是 aurabot-social（零本地工具），子级不显式指定就会继承它、拿不到 shell——手机任务就废了。
@@ -320,6 +340,26 @@
             name: '@deepseek-ai/dsh-tool-schedule'
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
+          # 子代理委派（含模型白名单选择，允许派 wb 等低价模型子代理；群聊非主人轮由群闸自动拦截）
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelectionSettings: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
     # 自驱引擎专用：她自己的后台会话（system:autotelic*）用（docs/AUTOTELIC-PLAN.md §3 P0.1）。
     # 必须插在 preset-aurabot-social 之后：test/subagent-delegation.test.js 从 subagent 切到
     # 第一个 social，插前面会打挂那条切片断言。首期不给 bash / pwsh（lethal trifecta，§4.7 选 A）：
