@@ -387,3 +387,14 @@ test('跨群只读（#120）：不传 group 时行为不变', async () => {
   assert.doesNotMatch(out.message, /不是指令/)
   assert.equal(calls[0][1].group_id, 100)
 })
+
+test('聊天流水：chat.disableSearchChatlog 为 true 时不注册 qq_search_chatlog', () => {
+  const builders = []
+  qqTools.setup({
+    core: { hub: { chatLogDays: () => [], chatLogOf: () => [] }, onebot: {} },
+    config: () => ({ files: { enabled: false }, chat: { disableSearchChatlog: true } }),
+    tool: (builder) => builders.push(builder),
+  })
+  const tools = builders[0]({ chat: { kind: 'group', groupId: '100', chatId: 'group:100' }, level: 'group-full' })
+  assert.equal(tools.find((t) => t.name === 'qq_search_chatlog'), undefined)
+})

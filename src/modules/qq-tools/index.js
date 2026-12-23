@@ -161,7 +161,8 @@ export default {
       }))
       // 跨天搜聊天流水：只读。qq_chat_history 只能翻当前聊天最近 50 条，
       // 想找几天前说过的一句话没有入口，这里按关键词翻本地流水（按天存的那份）。
-      tools.push(defineTool({
+      // 可通过 chat.disableSearchChatlog 关闭（避免与 qq_chatlog_read 等扩展工具重复/误选）。
+      if (!api.config()?.chat?.disableSearchChatlog) tools.push(defineTool({
         name: 'qq_search_chatlog',
         description: '在本地聊天流水里按关键词跨天搜旧对话（只读）。记不清以前说过什么、对方提过的人名约定梗，先搜这个再答；想找「几天前那句话」时比 qq_chat_history 管用；记得是哪天的就填 date 定点翻。',
         properties: {
