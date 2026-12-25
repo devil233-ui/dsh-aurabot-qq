@@ -1628,7 +1628,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
   // quiet：这一条是额外的（比如语音后面补发的表情），失败了不算到这一轮头上（deliver 按 failStore 里的条数判断整条有没有发出去）。
   // queueKind / queueTtlMs：网关短暂不可达时，确定没发出去的消息进入本地补发队列。
   async function sendSegments(chatId, message, note, opts = {}) {
-    const { force = false, isCurrent = null, throwOnError = false, timeoutMs, quiet = false, queueKind = 'reply', queueTtlMs, sensitive = false } = opts
+    const { force = false, isCurrent = null, throwOnError = false, timeoutMs, quiet = false, queueKind = 'reply', queueTtlMs, sensitive = false, skipGroupBuf = false } = opts
     if (disposed) return null
     const replyCurrent = () => outputScope.getStore()?.chatId !== chatId || !outputScope.getStore()?.incomingReply || groupChatAllowed(chatId)
     if (!replyCurrent()) return null
@@ -1713,7 +1713,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         sentIds.add(String(r.message_id))
         if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value)
       }
-      if (tgt.kind === 'group' && !sensitive) {
+      if (tgt.kind === 'group' && !sensitive && !skipGroupBuf) {
         const buf = groupBuf.get(tgt.id) || []
         const entry = botSentGroupEntry(message, {
           botQQ: selfId || cfg.botQQ,
@@ -3252,18 +3252,19 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         if (reply) {
           log.info(sensitiveCommand || `QQ 命令 ${msg.text.trim().slice(0, 30)} → ${reply.split('\n')[0]}`)
           await sendSegments(msg.chatId, [{ type: 'text', data: { text: reply } }], sensitiveCommand || reply.slice(0, 60), {
-            force: true, sensitive: Boolean(sensitiveCommand), isCurrent: sensitiveCommand ? ownerStillCurrent : null,
+            force: true, sensitive: Boolean(sensitiveCommand), skipGroupBuf: true, isCurrent: sensitiveCommand ? ownerStillCurrent : null,
           })
           return
         }
         if (sensitiveCommand || reply === '') return
       } catch (error) {
         if (disposed || (sensitiveCommand && !ownerStillCurrent())) return
+        if (groupEntry) groupBuf.set(msg.groupId, (groupBuf.get(msg.groupId) || []).filter((entry) => entry !== groupEntry))
         const detail = sensitiveCommand || error.message
         log.warn('执行命令出错：', detail)
         const text = '命令没执行成功，请先查看当前状态再决定是否重试；详细原因请主人查看本机日志。'
         await sendSegments(msg.chatId, [{ type: 'text', data: { text } }], '命令出错', {
-          force: true, sensitive: Boolean(sensitiveCommand), isCurrent: sensitiveCommand ? ownerStillCurrent : null,
+          force: true, sensitive: Boolean(sensitiveCommand), skipGroupBuf: true, isCurrent: sensitiveCommand ? ownerStillCurrent : null,
         })
         return
       }
@@ -3327,7 +3328,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       // 群里未 @ 她且不认识的 /命令多半是发给群内其他机器人的（如 /删除闹钟 1），
       // 即使发话人是主人也只静默跳过、不抢答也不交给模型插话；私聊或明确 @ 她时照常提示。
       if (msg.kind === 'private' || msg.mentioned) {
-        await sendSegments(msg.chatId, [{ type: 'text', data: { text: '没有识别到这个聊天命令，没有执行任何操作。' } }], '未识别的聊天命令')
+        await sendSegments(msg.chatId, [{ type: 'text', data: { text: '没有识别到这个聊天命令，没有执行任何操作。' } }], '未识别的聊天命令', { skipGroupBuf: true })
       }
       return
     }
