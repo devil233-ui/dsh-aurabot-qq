@@ -2807,7 +2807,11 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const optsFor = (v) => (v && !base.some((o) => o.value === v) ? base.concat([{ value: v, label: v.split('::').slice(1).join('::'), desc: '（DSH 里没找到）' }]) : base)
       const setCm = (patch) => setDraft(setPath(draft, 'chatModels', { ...cm, ...patch }))
       const rows = [['private', cm.privates || {}], ['group', cm.groups || {}]].flatMap(([kind, m]) => Object.entries(m).map(([id, sel]) => ({ kind, id, sel })))
-      const label = (sel) => { const v = val(sel); const hit = (list || []).find((m) => key(m) === v); return hit ? hit.name : sel.model }
+      const setRowModel = (kind, id, v, prev) => {
+        if (!v) return
+        const field = kind === 'private' ? 'privates' : 'groups'
+        setCm({ [field]: { ...(cm[field] || {}), [id]: toSel(v, prev) } })
+      }
       const addRow = () => {
         if (!add.id || !add.sel) return
         const field = add.kind === 'private' ? 'privates' : 'groups'
@@ -2831,7 +2835,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const effortOf = (kind, id, sel) => {
         const m = modelOf(sel)
         if (!m.provider || !m.model) return ''
-        return ((draft.chatEfforts || {})[`${kind}:${id}`] || {})[JSON.stringify([m.provider, m.model])] || ''
+        return ((draft.chatEfforts || {})[`${kind}:${id}`] || {})[JSON.stringify([m.provider, m.model])] || sel?.reasoningEffort || ''
       }
       const setEffort = (kind, id, sel, eff) => {
         const m = modelOf(sel)
@@ -2844,7 +2848,15 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         else delete row[key]
         if (Object.keys(row).length) cur[cid] = row
         else delete cur[cid]
-        setDraft(setPath(draft, 'chatEfforts', cur))
+        const field = kind === 'private' ? 'privates' : 'groups'
+        let nextDraft = setPath(draft, 'chatEfforts', cur)
+        if (cm[field]?.[id]) {
+          nextDraft = setPath(nextDraft, 'chatModels', {
+            ...cm,
+            [field]: { ...(cm[field] || {}), [id]: { ...cm[field][id], reasoningEffort: eff } },
+          })
+        }
+        setDraft(nextDraft)
       }
       return h(Card, { title: '按聊天选模型 / 思考强度', desc: '顺序：这个私聊 > 这个群 > 所有私聊 / 所有群的默认 > 上面的全局模型。没选的一级就用下一级；选的模型在 DSH 里找不到时也自动退回。单个聊天的「思考强度」按「聊天 + 当前模型」各存一份（和 /effort 命令是同一份配置）。只有你能在这里改，聊天里的人换不了。换了之后从那个聊天的下一条消息起生效。' },
         h(Row, { label: '私聊默认模型' },
@@ -2857,7 +2869,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         open ? h('div', { style: { marginTop: 8 } },
           rows.length === 0 ? h('div', { className: 'ab-muted', style: { marginBottom: 10 } }, '还没有单独设置的 QQ 或群。') :
             rows.map((r) => h(Row, { key: r.kind + r.id, label: (r.kind === 'private' ? '私聊 ' : '群 ') + r.id },
-              h('span', { className: 'ab-muted' }, label(r.sel)),
+              h(Select, { value: val(r.sel), width: 220, options: optsFor(val(r.sel)).filter((o) => o.value), onChange: (v) => setRowModel(r.kind, r.id, v, r.sel) }),
               h(Select, { value: effortOf(r.kind, r.id, r.sel), width: 140, options: EFFORTS, onChange: (v) => setEffort(r.kind, r.id, r.sel, v) }),
               h(Btn, { small: true, kind: 'ghost', onClick: () => remove(r.kind, r.id) }, '移除'))),
           h('div', { className: 'ab-flex' },
