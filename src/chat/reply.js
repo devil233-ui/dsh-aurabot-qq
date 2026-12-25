@@ -260,14 +260,23 @@ const POKE_CLOSE_TAG = /[ \t]*<\s*\/\s*poke\s*>[ \t]*/gi
 // 判据要保守：正文里出现 ≥2 个不同备忘头才当备忘块（只出现 1 个可能是真在聊「目的」二字），
 // 命中就从第一个备忘头连到消息末尾整段删（备忘永远在回答末尾）。
 const MEMO_HEADER = /[【\[]\s*(?:目的|需求|情绪|感受|类型|状态|待续|持续)\s*[】\]]/g
+const MEMO_STOP = /<\s*\/\s*draft\s*>|<\s*say\b/gi
+const MEMO_TITLE_TAIL = /(^|\n)[ \t]*内部备忘[ \t]*[：:]?[ \t\n]*$/
 
-/** 收集目的引擎备忘块的删除区间：≥2 个备忘头时，从第一个头删到末尾；不足 2 个不动。 */
+/** 收集目的引擎备忘块的删除区间：≥2 个备忘头、或「内部备忘」标题行 + ≥1 个头时，从起点删到草稿结束或文末。 */
 function memoLeakRanges(raw) {
   const text = String(raw || '')
   const hits = []
   for (const m of text.matchAll(MEMO_HEADER)) hits.push({ start: m.index, end: m.index + m[0].length })
-  if (hits.length < 2) return []
-  return [{ start: hits[0].start, end: text.length }]
+  if (!hits.length) return []
+  const title = MEMO_TITLE_TAIL.exec(text.slice(0, hits[0].start))
+  if (hits.length < 2 && !title) return []
+  const from = title ? title.index + title[1].length : hits[0].start
+  let end = text.length
+  for (const m of text.matchAll(new RegExp(MEMO_STOP.source, 'gi'))) {
+    if (m.index > from) { end = m.index; break }
+  }
+  return [{ start: from, end }]
 }
 
 /** 收集 poke 闭合标签的删除区间；统一出站清洗和 parseReply 共用。 */

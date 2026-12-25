@@ -28,3 +28,13 @@ test('备忘块：删完整段是空白时按沉默处理（返回空串）', ()
   const only = '【目的】无\n【需求】无\n【状态】跳过\n【待续】无'
   assert.equal(cleanOutboundText(only), '')
 })
+
+test('备忘块：只有一个备忘头，但前面有「内部备忘」标题行，也要整段删掉', () => {
+  const leak = ['好呀，那就明早八点叫你', '', '内部备忘', '【目的】按约定早上八点提醒他'].join('\n')
+  assert.equal(cleanOutboundText(leak), '好呀，那就明早八点叫你')
+})
+
+test('备忘块：只有一个备忘头、也没有标题行时保持原样（不误删正文）', () => {
+  const chat = '你说的那个【目的】到底是什么呀，我没听懂'
+  assert.equal(cleanOutboundText(chat), chat)
+})
