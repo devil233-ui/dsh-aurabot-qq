@@ -311,8 +311,11 @@ export function formatTurnErrorNotice(reason) {
   return `（模型请求失败：${safeKind}）`
 }
 
-export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, buildTools, contextProviders, onActivity, memoryScore, onMemoryCommand, onCommand, isMuted, dislikes, random = Math.random, moodEffects, localApi, hooks, availableModels, toolsGeneration, capabilitiesOf, askModel, slowNoticeDelayMs = 1500 }) {
+export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, buildTools, contextProviders, onActivity, memoryScore, onMemoryCommand, onCommand, isMuted, dislikes, random = Math.random, moodEffects, localApi, hooks, availableModels, toolsGeneration, capabilitiesOf, askModel, slowNoticeDelayMs = 1500, groupMediaWaitMaxMs = 30_000 }) {
   const slowNoticeDelay = Number.isFinite(Number(slowNoticeDelayMs)) ? Math.max(0, Number(slowNoticeDelayMs)) : 1500
+  const mediaWaitMaxMs = Number.isFinite(Number(groupMediaWaitMaxMs)) ? Math.max(0, Number(groupMediaWaitMaxMs)) : 30_000
+  const inFlightGroupMedia = new Map() // chatId → Set<Promise<void>>（群聊在途合并转发/图片准备）
+  const flushing = new Set() // 正在等待在途群聊媒体的 chatId，防止重复进入 flush
   const archives = new Map()
   let forgottenRules = null
   const forgottenFile = () => join(dataDir('conversation-context'), 'forgotten.json')
@@ -3355,6 +3358,21 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       log.info(`群 ${msg.groupId}：${decision.reason} → 交给她`)
     }
 
+    // 群聊若本条带转发/图片/表情，先登记在途媒体，让 flush 等待下载完成后再一起交付，避免截断或产生空轮次
+    let releaseGroupMedia = null
+    if (msg.kind === 'group' && (msg.forwards?.length || msg.images?.length || msg.stickers?.length)) {
+      let done
+      const mediaPromise = new Promise((resolve) => { done = resolve })
+      let set = inFlightGroupMedia.get(msg.chatId)
+      if (!set) { set = new Set(); inFlightGroupMedia.set(msg.chatId, set) }
+      set.add(mediaPromise)
+      releaseGroupMedia = () => {
+        set.delete(mediaPromise)
+        if (!set.size && inFlightGroupMedia.get(msg.chatId) === set) inFlightGroupMedia.delete(msg.chatId)
+        done()
+      }
+    }
+    try {
     // 拼文案
     let text = msg.text
     if (msg.forwards?.length && !msg.forwardExpanded) {
@@ -3431,7 +3449,14 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (msg.kind === 'private') lastPrivateAt.set(msg.userId, now)
     onActivity?.({ kind: 'in', chatId: msg.chatId, userId: msg.userId, nickname: msg.nickname, text, direct: msg.kind === 'private' || msg.mentioned || mode === 'must', owner: isOwner(cfg, msg.userId) })
 
+    if (msg.kind === 'group' && groupEntry?.fed) {
+      log.debug(`群 ${msg.groupId}：图片处理完成时该消息已被上一轮消费，跳过重复入队`)
+      return
+    }
     enqueue({ chatId: msg.chatId, kind: msg.kind, userId: msg.userId, groupId: msg.groupId, nickname: msg.nickname }, content, msg.userId, wantsVoice(msg.text), mode, { stickerPick, notes: msg.kind === 'group' ? notes : [] })
+    } finally {
+      releaseGroupMedia?.()
+    }
   }
 
   /** 把消息里的「[合并转发]」换成里面的聊天记录，里面的图片并进这条消息一起给她看。 */
@@ -3811,6 +3836,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     p.wantVoice = p.wantVoice || wantVoice
     pending.set(chat.chatId, p)
     clearTimeout(p.timer)
+    if (p.waitingMedia) return
     if (!m.enabled) return flush(chat.chatId)
     // 群里大家一来一回说得慢，多等一会儿把一段话攒齐；但群聊点名轮走 steer 时参数对齐私聊
     const steerGroupMust = Boolean(m.groupSteer) && chat.kind === 'group' && p.mode === 'must' && isBusy(chat.chatId) && running.has(chat.chatId)
@@ -3862,6 +3888,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     const refOffset = Math.max(0, ...Object.keys(prevRefs).map(Number), ...Object.keys(p.retryRefs || {}).map(Number))
     const gp = await groupPrompt(p.chat, p.mode, Math.max(0, 4 - countImageBlocks(p.images)), refOffset)
     if (disposed) return null
+    if (gp.freshCount === 0 && !p.retryContent && !countImageBlocks(p.images) && !notes && !hint) return null
     if (gp.speakers.length) lastSpeaker.set(p.chat.chatId, [...p.senders].pop() || gp.speakers.at(-1))
     const mergedRefs = { ...prevRefs, ...(p.retryRefs || {}), ...(groupRefs.get(gid) || {}) }
     if (preserveRefs || p.retryRefs) groupRefs.set(gid, mergedRefs)
@@ -3881,11 +3908,42 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
   }
 
   async function flush(chatId) {
-    if (disposed) return
-    const p = pending.get(chatId)
+    if (disposed || flushing.has(chatId)) return
+    let p = pending.get(chatId)
     if (!p) return
     clearTimeout(p.timer)
     if (!groupChatAllowed(chatId)) { pending.delete(chatId); return }
+    if (p.chat.kind === 'group' && inFlightGroupMedia.get(chatId)?.size && mediaWaitMaxMs > 0) {
+      flushing.add(chatId)
+      p.waitingMedia = true
+      const deadline = Date.now() + mediaWaitMaxMs
+      try {
+        for (let round = 0; round < 2; round++) {
+          const set = inFlightGroupMedia.get(chatId)
+          if (!set || set.size === 0 || disposed) break
+          const remain = deadline - Date.now()
+          if (remain <= 0) break
+          let waitTimer
+          const timeout = new Promise((resolve) => {
+            waitTimer = setTimeout(resolve, remain)
+            waitTimer.unref?.()
+          })
+          try {
+            await Promise.race([Promise.allSettled([...set]), timeout])
+          } finally {
+            clearTimeout(waitTimer)
+          }
+        }
+      } finally {
+        p.waitingMedia = false
+        flushing.delete(chatId)
+      }
+      if (disposed) return
+      p = pending.get(chatId)
+      if (!p) return
+      clearTimeout(p.timer)
+      if (!groupChatAllowed(chatId)) { pending.delete(chatId); return }
+    }
     // 图片相关的描述 / 提示（群聊正文是 groupPrompt 拼的，这些只能在这里补）
     const notes = p.notes && p.notes.length ? '\n\n' + p.notes.join('\n') : ''
     // 「她挑」的提示统一在这里补：私聊、群聊、插话三条路都要带上
@@ -4972,6 +5030,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     subagentParentAgent = null
     for (const p of pending.values()) clearTimeout(p.timer)
     pending.clear()
+    inFlightGroupMedia.clear()
+    flushing.clear()
     for (const key of [...typing.keys()]) stopTyping(key)
     for (const done of [...pauses]) done()
     for (const wait of [...replyWaits]) {
