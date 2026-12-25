@@ -498,6 +498,7 @@ export function apply(ctx) {
     localApi: local,
     dsh: ctx,
     getConfig,
+    setConfig,
     log: logger.child('chat'),
     onebot,
     outbox,
