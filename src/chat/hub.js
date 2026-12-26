@@ -3767,6 +3767,7 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
       (older.length ? `【群聊 ${name}】之前在聊：\n${older.map(line).join('\n')}\n\n` : '') +
       `【群聊 ${name}】刚才新说的（${fresh.length} 条）${hint}\n${numbered.join('\n')}\n\n` +
       replyRule +
+      '读完多条消息（包括补看历史的情况），需要斟酌哪些该回，而不是机械性只回最新一句。\n' +
       '大多数时候直接说就行。只有想专门接其中某一条、而直接说别人会看不出你在回谁时（比如那条已经被后面的话刷上去了、或者你在回某个人随口一提的事），才在那句话开头写 <reply:编号>，会以「引用回复」发出；一次最多引用一条。\n' +
       '要 @ 某个人（对方会收到提醒），写 <at:QQ号>，QQ 号就是上面名字后面括号里的数字。'
     // 引用里的图 / 表情包：有空位就带上（最多 2 张）。走和这一段图片同一个路由：
