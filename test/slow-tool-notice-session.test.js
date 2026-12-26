@@ -18,7 +18,7 @@ async function waitFor(fn, ms = 2000) {
   return false
 }
 
-function setupHub(t, { chatId = 'group:1034185861', sessionId = 'session-slow-test', everyStep = 'auto', slowNoticeDelayMs = 60 } = {}) {
+function setupHub(t, { chatId = 'group:1034185861', sessionId = 'session-slow-test', everyStep = 'auto', slowNoticeDelayMs = 60, slowNoticeCooldownMs = 30_000, slowNoticeMaxPerTurn = 5 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-slow-notice-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -45,6 +45,8 @@ function setupHub(t, { chatId = 'group:1034185861', sessionId = 'session-slow-te
       },
     },
     slowNoticeDelayMs,
+    slowNoticeCooldownMs,
+    slowNoticeMaxPerTurn,
   })
   t.after(() => {
     hub.dispose()
@@ -146,7 +148,7 @@ test('工具在延迟阈值内快速完成时：取消慢工具提示，只发�
   assert.deepEqual(msgTexts(), ['看完了，一切正常。'])
 })
 
-test('同一轮内多次出现「正文 + tool-call」时，最多只发 1 次慢工具提示', async (t) => {
+test('同一轮内冷却期内多次出现「正文 + tool-call」时，不再重复发慢工具提示', async (t) => {
   const { hub, session, msgTexts } = setupHub(t, { slowNoticeDelayMs: 40 })
 
   hub.onSessionEvent(session, { type: 'turn/start', data: { turn: 3 } })
@@ -244,4 +246,58 @@ test('system: 会话出现「正文 + tool-call」时绝不向 QQ 泄漏慢工�
   hub.onSessionEvent(session, { type: 'turn/end', data: { turn: 5, reason: { kind: 'completed' } } })
   await new Promise((r) => setTimeout(r, 50))
   assert.deepEqual(msgTexts(), [])
+})
+
+test('长任务跨过冷却期后允许继续播报中间进展，单轮最多 5 条且相同文本去重，下一轮重置', async (t) => {
+  const { hub, session, msgTexts } = setupHub(t, { slowNoticeDelayMs: 25, slowNoticeCooldownMs: 60, slowNoticeMaxPerTurn: 5 })
+  const emitStep = (turn, step, text) => hub.onSessionEvent(session, {
+    type: 'assistant/message',
+    data: {
+      turn,
+      step,
+      message: {
+        content: [
+          { type: 'text', text },
+          { type: 'tool-call', name: 'wait_agent', arguments: '{}' },
+        ],
+      },
+    },
+  })
+
+  hub.onSessionEvent(session, { type: 'turn/start', data: { turn: 6 } })
+  // 第 1 条正常发出
+  emitStep(6, 1, '进展 1')
+  assert.ok(await waitFor(() => msgTexts().length === 1))
+  // 冷却期内（<60ms）被节流
+  emitStep(6, 2, '进展 1b（冷却内应被拦）')
+  await new Promise((r) => setTimeout(r, 35))
+  assert.equal(msgTexts().length, 1)
+
+  // 等待超过冷却期，相同文案仍去重
+  await new Promise((r) => setTimeout(r, 40))
+  emitStep(6, 3, '进展 1')
+  await new Promise((r) => setTimeout(r, 55))
+  assert.equal(msgTexts().length, 1)
+
+  // 依次发送第 2~5 条
+  for (let i = 2; i <= 5; i++) {
+    await new Promise((r) => setTimeout(r, 70))
+    emitStep(6, 2 + i, `进展 ${i}`)
+    assert.ok(await waitFor(() => msgTexts().length === i), `第 ${i} 条中间进展应发出`)
+  }
+
+  // 第 6 条即使过冷却期也受单轮上限 5 条拦截
+  await new Promise((r) => setTimeout(r, 70))
+  emitStep(6, 8, '进展 6（应被上限拦）')
+  await new Promise((r) => setTimeout(r, 60))
+  assert.deepEqual(msgTexts(), ['进展 1', '进展 2', '进展 3', '进展 4', '进展 5'])
+
+  // 本轮结束并开启下一轮后计数器清零
+  hub.onSessionEvent(session, { type: 'turn/end', data: { turn: 6, reason: { kind: 'completed' } } })
+  await new Promise((r) => setTimeout(r, 20))
+  hub.onSessionEvent(session, { type: 'turn/start', data: { turn: 7 } })
+  emitStep(7, 1, '新一轮进展 1')
+  assert.ok(await waitFor(() => msgTexts().length === 6))
+  assert.equal(msgTexts().at(-1), '新一轮进展 1')
+  hub.onSessionEvent(session, { type: 'turn/end', data: { turn: 7, reason: { kind: 'completed' } } })
 })

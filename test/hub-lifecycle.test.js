@@ -145,7 +145,7 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
         { type: 'text', text: '哟 憋半天是想要这款 行 给你画 别太兴奋' },
         { type: 'tool-call', id: 'slow-mark-1', name: 'slow-mark', arguments: '{}' },
       ] } } })
-      const [sid] = [...s.hub.sessions().values()].map((x) => x.sessionId)
+      const [sid] = Object.values(s.hub.sessions()).map((x) => x.sessionId)
       s.hub.markSlowNotice(sid)
       await callTool('slow-mark', {})
       return ''

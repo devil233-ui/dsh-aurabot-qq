@@ -343,8 +343,10 @@ export function stripQuoteAutoAt(entry) {
   return { text, atTargets }
 }
 
-export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stickers, tts, buildTools, contextProviders, onActivity, memoryScore, onMemoryCommand, onCommand, isMuted, dislikes, random = Math.random, moodEffects, localApi, hooks, availableModels, toolsGeneration, capabilitiesOf, askModel, slowNoticeDelayMs = 1500, groupMediaWaitMaxMs = 30_000 }) {
+export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stickers, tts, buildTools, contextProviders, onActivity, memoryScore, onMemoryCommand, onCommand, isMuted, dislikes, random = Math.random, moodEffects, localApi, hooks, availableModels, toolsGeneration, capabilitiesOf, askModel, slowNoticeDelayMs = 1500, slowNoticeCooldownMs = 30_000, slowNoticeMaxPerTurn = 5, groupMediaWaitMaxMs = 30_000 }) {
   const slowNoticeDelay = Number.isFinite(Number(slowNoticeDelayMs)) ? Math.max(0, Number(slowNoticeDelayMs)) : 1500
+  const slowNoticeCooldown = Number.isFinite(Number(slowNoticeCooldownMs)) ? Math.max(0, Number(slowNoticeCooldownMs)) : 30_000
+  const slowNoticeMax = Number.isFinite(Number(slowNoticeMaxPerTurn)) ? Math.max(1, Math.floor(Number(slowNoticeMaxPerTurn))) : 5
   const mediaWaitMaxMs = Number.isFinite(Number(groupMediaWaitMaxMs)) ? Math.max(0, Number(groupMediaWaitMaxMs)) : 30_000
   const inFlightGroupMedia = new Map() // chatId → Set<Promise<void>>（群聊在途合并转发/图片准备）
   const flushing = new Set() // 正在等待在途群聊媒体的 chatId，防止重复进入 flush
@@ -572,7 +574,7 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     return `（这轮里夹着 ${n} 张表情，是你自己看到的。有中意的就用 qq_collect_sticker ${range} 收进自己库；收表情是你自己的小爱好，不用每张都跟对方说，偶尔提一句也行。）`
   }
 
-  const slowNoticeSent = new Set() // sessionKey → 这一轮已经发过「正在做」提示（慢工具，issue #74）
+  const slowNoticeSent = new Map() // sessionKey → { count, lastAt, lastText }：本轮慢工具提示节流（冷却 + 去重 + 上限）
   const slowTimers = new Map() // timer → sessionKey，轮次结束、替换挂载、卸载时一并撤销
   const pauses = new Set() // 拆条间隔：卸载时立即结束，后面的消息不再投递
   const replyWaits = new Set() // 正在等回复的后台轮次：卸载时立即拒绝，不用等模型或超时
@@ -1452,11 +1454,30 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     }
   }
 
+  function canSendSlowNotice(key, text, now = Date.now()) {
+    const rec = slowNoticeSent.get(key)
+    if (!rec) return true
+    if (rec.count >= slowNoticeMax) return false
+    if (now - rec.lastAt < slowNoticeCooldown) return false
+    const trimmed = String(text || '').trim()
+    if (trimmed && rec.lastText && trimmed === rec.lastText) return false
+    return true
+  }
+
+  function recordSlowNotice(key, text, now = Date.now()) {
+    const rec = slowNoticeSent.get(key)
+    slowNoticeSent.set(key, {
+      count: (rec ? rec.count : 0) + 1,
+      lastAt: now,
+      lastText: String(text || '').trim(),
+    })
+  }
+
   function scheduleToolSlowNotice(key, chatId, text, st, turn) {
     const said = String(text || '').trim()
     if (!said || !chatId || String(chatId).startsWith('system:')) return
     if (!st || st.suppressDelivery || st.system) return
-    if (slowNoticeSent.has(key)) return
+    if (!canSendSlowNotice(key, said)) return
     for (const sid of slowTimers.values()) {
       if (sid === key) return
     }
@@ -1471,8 +1492,8 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     const timer = setTimeout(() => {
       slowTimers.delete(timer)
       if (!isCurrent()) return
-      if (slowNoticeSent.has(key)) return
-      slowNoticeSent.add(key)
+      if (!canSendSlowNotice(key, said)) return
+      recordSlowNotice(key, said)
       if (st.toolText === said) st.toolText = ''
       chainSend(chatId, () => sendSlowNotice(chatId, said, isCurrent), '慢工具提示没发出去：')
     }, slowNoticeDelay)
@@ -1531,11 +1552,11 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
                   if (fired) return
                   fired = true
                   if (!isCurrent()) return
-                  if (slowNoticeSent.has(sid)) return
                   const state = turnState.get(sid)
                   const said = fixedNotice || String(state?.toolText || state?.text || '').trim()
                   if (!said) return
-                  slowNoticeSent.add(sid)
+                  if (!canSendSlowNotice(sid, said)) return
+                  recordSlowNotice(sid, said)
                   if (!fixedNotice && state) { state.toolText = ''; state.text = '' } // 已经提前发了，turn/end 不再重复
                   sendSlowNotice(chat.chatId, said, isCurrent).catch((error) => log.debug('慢工具提示没发出去：', error.message))
                 }, slowNoticeDelay)
@@ -4874,6 +4895,7 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
         lastAppliedModel.delete(key)
         historySeeded.delete(key)
         clearSlowNotices(key)
+        slowNoticeSent.delete(key)
         stopTyping(key)
       }
       try {
@@ -5204,7 +5226,7 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     // 与「模块主动发言」：前者是对话的一部分，直发不经代发决断，否则会与最终回复重复（2026-11-18）。
     turnRunning: (chatId) => running.has(String(chatId || '')),
     // 慢工具自己已把「正在做」提示发出去（生图 notice）：登记后 hub 的 1.5s 兜底不再发她当轮正文。
-    markSlowNotice: (sessionId) => { if (sessionId) slowNoticeSent.add(sessionKey(sessionId)) },
+    markSlowNotice: (sessionId) => { if (sessionId) recordSlowNotice(sessionKey(sessionId), '') },
     onNotice,
     turnHasOwner,
     turnSenders,
