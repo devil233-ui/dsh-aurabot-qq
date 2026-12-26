@@ -83,7 +83,7 @@ export default {
   id: 'qq-tools',
   name: '基础 QQ 工具',
   version: '1.0.0',
-  description: '翻当前聊天的记录（qq_chat_history）；主人私聊里让她主动给白名单里的人和群发消息（qq_send_message）；把本机文件发到 QQ（qq_send_file，图片会直接显示成图）——私聊里随时能发，群里只在她主人开口的那一轮能发',
+  description: '翻当前聊天的记录（qq_chat_history）；主人私聊里让她主动给白名单里的人和群发消息（qq_send_message）；把本机文件发到 QQ（qq_send_file，图片会直接显示成图）——发回当前聊天按允许发送目录白名单校验，跨聊天发文件仍限主人',
   setup(api) {
     const { hub, onebot } = api.core
     api.tool(({ chat, level, sessionId }) => {
@@ -265,7 +265,7 @@ export default {
           return { ok: true, message: `${String(mode || '').toLowerCase() === 'append' ? '追加' : '写入'} ${text.length} 字：${hit.path}` }
         },
       }))
-      // 发文件/发图：主人私聊（full）和群聊都挂；群里只有「这一轮说话的人全是主人」才放行（#169）。
+      // 发文件/发图：主人私聊（full）和群聊都挂；发回当前群按可信允许目录白名单放行，跨聊天 target 仍只认主人。
       // 面板「聊天」页关掉 files.enabled 就都没有。
       if ((level === 'full' || chat.kind === 'group') && api.config().files?.enabled) tools.push(defineTool({
         name: 'qq_send_file',
@@ -278,15 +278,17 @@ export default {
         required: ['file'],
         execute: async ({ file, name, target }) => {
           const cfg = api.config()
-          // 群里只认主人：这一轮说话的人必须全是主人，群里别人 @ 她不算（#169）
-          if (chat.kind === 'group' && !hub.turnSendersAllOwner(sessionId)) return { ok: false, message: '群里只有主人开口时才能发文件，这一轮不是。' }
           let chatId = chat.chatId
           const t = String(target || '').trim()
           if (t) {
             const [kind, id] = t.split(':')
+            const targetChatId = `${kind}:${id}`
+            if (chat.kind === 'group' && targetChatId !== chat.chatId && !hub.turnSendersAllOwner(sessionId)) {
+              return { ok: false, message: '群里只有主人开口时才能跨聊天发文件，这一轮不是。' }
+            }
             const okList = kind === 'group' ? cfg.allow.groups : kind === 'private' ? [cfg.ownerQQ, ...cfg.allow.private] : []
             if (!okList.includes(String(id))) return { ok: false, message: '不在白名单里，不能发' }
-            chatId = `${kind}:${id}`
+            chatId = targetChatId
           }
           const abs = String(file || '')
           const label = String(name || '').trim() || abs.split(/[\\/]/).pop()

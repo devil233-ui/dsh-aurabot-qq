@@ -1,4 +1,4 @@
-// qq_send_file 的权限边界（#169）：主人私聊能发；群里只有「这一轮说话的人全是主人」能发；
+// qq_send_file 的权限边界：发回当前群按可信允许目录白名单放行；跨聊天 target 仍限主人；
 // 图片先按图发，明确发不出去才按文件发，结果不确定时绝不发第二份。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -35,13 +35,43 @@ test('群聊里这一轮说话的全是主人：能发到群里', async () => {
   assert.deepEqual(s.sent, ['group:9'])
 })
 
-test('群里主人和别人同处这一轮：拒绝，一条都不发', async () => {
-  const s = setup({ kind: 'group', level: 'social', ownerAll: false })
-  const r = await s.tool.execute({ file: '/tmp/a.zip' })
+test('群里非主人或混合轮发回当前群：允许目录内可发图/文件', async () => {
+  const sFile = setup({ kind: 'group', level: 'social', ownerAll: false })
+  const rFile = await sFile.tool.execute({ file: '/tmp/a.zip' })
+  assert.equal(rFile.ok, true)
+  assert.deepEqual(sFile.sent, ['group:9'])
+
+  const sImg = setup({ kind: 'group', level: 'social', ownerAll: false })
+  const rImg = await sImg.tool.execute({ file: '/tmp/a.png' })
+  assert.equal(rImg.ok, true)
+  assert.deepEqual(sImg.images, ['group:9'])
+})
+
+test('群里非主人或混合轮发允许目录外的文件：被目录白名单拦截', async () => {
+  const s = setup({
+    kind: 'group',
+    level: 'social',
+    ownerAll: false,
+    hubOver: { checkSendableFile: () => { throw new Error('这个文件不在允许发送的目录里') } },
+  })
+  const r = await s.tool.execute({ file: '/etc/a.png' })
   assert.equal(r.ok, false)
-  assert.match(r.message, /只有主人开口时才能发文件/)
-  assert.deepEqual(s.sent, [])
+  assert.match(r.message, /不在允许发送的目录里/)
   assert.deepEqual(s.images, [])
+  assert.deepEqual(s.sent, [])
+})
+
+test('群里非主人或混合轮跨聊天发文件：拒绝；主人可发白名单目标', async () => {
+  const sDeny = setup({ kind: 'group', level: 'social', ownerAll: false })
+  const rDeny = await sDeny.tool.execute({ file: '/tmp/a.zip', target: 'private:1' })
+  assert.equal(rDeny.ok, false)
+  assert.match(rDeny.message, /只有主人开口时才能跨聊天发文件/)
+  assert.deepEqual(sDeny.sent, [])
+
+  const sAllow = setup({ kind: 'group', level: 'social', ownerAll: true })
+  const rAllow = await sAllow.tool.execute({ file: '/tmp/a.zip', target: 'private:1' })
+  assert.equal(rAllow.ok, true)
+  assert.deepEqual(sAllow.sent, ['private:1'])
 })
 
 test('别人私聊里根本没有这个工具', () => {
