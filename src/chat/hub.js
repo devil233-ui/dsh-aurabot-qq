@@ -2528,6 +2528,19 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     const st = turnState.get(key) || { lastTurn: -1, text: '', senders: new Set() }
     turnState.set(key, st)
     if (event.type === 'user/message') {
+      // 工具轮产出无工具完整正文后若被同轮 steer（next-step）续跑，DSH 不会触发 turn/end；
+      // 立刻先发出已攒好的完成回复并清空缓冲区，避免被后续慢工具提示插队或中途报错丢失。
+      if (st.awaitingTurnEndFlush && st.mergedText && !st.suppressDelivery && !st.system && !String(chatId).startsWith('system:')) {
+        const flushText = st.mergedText
+        const onDelivered = st.onDelivered
+        const incomingReply = Boolean(st.turnToken)
+        st.mergedText = ''
+        st.text = ''
+        st.awaitingTurnEndFlush = false
+        clearSlowNotices(key)
+        log.info(`${chatId}：本轮被 steer 续跑，先把前一步已完成的回复发出去（${flushText.length} 字）`)
+        chainSend(chatId, () => deliver(chatId, flushText, { own: true, interim: true, onDelivered, incomingReply }), 'steer-flush')
+      }
       // 有的轮次不是从 QQ 推来的：宿主定时任务直接把提示词注入会话、面板里直接打字等。
       // 这些轮次不经过 pushToSession，闸门就停在上一条群消息留下的状态——2026-11-26 14:04
       // 那一轮就是这么丢了全部本机工具的。这里按「本轮发话人」补拨一次；没有发话人就走
@@ -2589,12 +2602,15 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
       if (everyStepOn(getConfig().chat?.everyStep, st)) {
         st.text = raw || st.text
         st.mergedText = ''
+        st.awaitingTurnEndFlush = false
       } else {
         // 'auto' 中途翻成并条（先说话、随后调了工具）时，把还没发出去的那段先收回来，别整段丢。
         const adopted = adoptInterim(st, { turn: d.turn, step: d.step })
         if (adopted) st.mergedText = mergeStepText(st.mergedText, adopted)
         if (raw) st.mergedText = mergeStepText(st.mergedText, raw)
         st.text = st.mergedText || st.text
+        if (hasToolCall) st.awaitingTurnEndFlush = false
+        else if (raw) st.awaitingTurnEndFlush = true
       }
       // chat.everyStep：一轮里分几段说就发几条（默认关，只发最后一段）。发的是「上一段」——
       // 此刻还不知道后面有没有话，把当前段提前发掉会让最后一段变成重复。最后一段仍由 turn/end 发。
@@ -2622,6 +2638,7 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     if (event.type === 'turn/end') {
       st.sawToolCall = false
       st.activeTurn = null
+      st.awaitingTurnEndFlush = false
       slowNoticeSent.delete(key)
       clearSlowNotices(key)
       const turnToken = st.turnToken
