@@ -4083,7 +4083,10 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
       const content = p.chat.kind === 'group'
         ? await buildGroupTurn(p, notes, hint, { preserveRefs: true })
         : [{ type: 'text', text: p.texts.join('\n') + notes + hint }, ...p.images]
-      if (!content || disposed) return
+      if (!content || disposed) {
+        if (!disposed && p.chat.kind === 'group') log.debug(`群 ${p.chat.groupId}：不回（无有效新消息可交付）`)
+        return
+      }
       const query = p.query ?? p.texts.map((t) => t.replace(/^【私聊】[^：]*：/, '')).join('\n')
       const [first, ...rest] = [...p.senders]
       const stillRunning = isBusy(chatId) && running.has(chatId)
@@ -4118,7 +4121,10 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     const content = p.chat.kind === 'group'
       ? await buildGroupTurn(p, notes, hint)
       : [{ type: 'text', text: p.texts.join('\n') + notes + hint }, ...p.images]
-    if (!content || disposed) return
+    if (!content || disposed) {
+      if (!disposed && p.chat.kind === 'group') log.debug(`群 ${p.chat.groupId}：不回（无有效新消息可交付）`)
+      return
+    }
     const turnToken = { signature: turnSignature(chatId) }
     busyTurns.set(chatId, turnToken)
     busySessions.delete(chatId)
