@@ -372,7 +372,7 @@ function onlyGap(text, from, to) {
 /** 【绘图参考】行看起来像画图模块追加的指令，而不是她顺口提到的四个字。 */
 const DRAW_INSTRUCTION = /(?:msg|image|改图|目标图|参考图|编号)/
 const IMAGEGEN_HINT_LINE = /新画以请求者指定的人物或(?:作品|外形)[^\n]*/g
-const GUARD_HINT_LINE = /【(?:贴代码\/命令行时|做动作时)】[^\n]*/g
+const GUARD_HINT_LINE = /【(?:贴代码\/命令行时|做动作时|发 HTML 标签时)】[^\n]*/g
 
 /** 若截断点紧跟在一个刚打开的单独代码围栏行之后，一并裁掉该开围栏（不动已完成闭合的合法代码块收尾围栏）。 */
 const FENCE_LINE = /^[ \t]*(`{3,}|~{3,})/
@@ -519,7 +519,7 @@ export function injectedBlockRanges(text, { boundaryCut } = {}) {
     ranges.push({ start, end: eatNewlines(raw, r.end) })
   }
 
-  // 2) 【绘图参考】/ 无前缀绘图指令 / 【贴代码/命令行时】 / 【做动作时】行（必删，防止 <poke> 被当成真动作执行）。
+  // 2) 【绘图参考】/ 无前缀绘图指令 / 【贴代码/命令行时】 / 【做动作时】 / 【发 HTML 标签时】行（必删，防止 <poke> 被当成真动作执行）。
   for (const [re, requireLineStart, needDrawWord] of [
     [/【绘图参考】[^\n]*/g, true, true],
     [IMAGEGEN_HINT_LINE, false, true],

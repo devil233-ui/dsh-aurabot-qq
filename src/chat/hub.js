@@ -39,6 +39,7 @@ import { createRecentMedia } from './recent-media.js'
 import { createTitleFilter } from './title-filter.js'
 import { takeInterim, reasoningOf, rescueFromThinking, mergeStepText, similarText, adoptInterim, everyStepMode as everyStepOn } from './steps.js'
 import { guardOutgoing, codeFenceInstruction } from './guard.js'
+import { htmlTagLiteralInstruction } from './html-fragments.js'
 import { markerInstruction, extractMarkedReply, stripMarkers, markerApplies } from './reply-marker.js'
 import { grantOwner } from '../core/workspace-move.js'
 import { withPromptCapture, currentPromptSources, memoryPromptRanges, stripTurnBoundary } from '../security/leak-guard.js'
@@ -1597,6 +1598,8 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
             if (markerApplies(getConfig(), chat && chat.chatId)) parts.push(markerInstruction())
             // 贴代码要加围栏：guard 对 ``` 整段豁免，模型得知道包起来才不会被当成超长思考。
             if (getConfig().chat?.thinkingGuard?.enabled !== false) parts.push(codeFenceInstruction())
+            // 行内反引号豁免 HTML 标签清洗：不受 thinkingGuard 开关影响，所有会话（含老会话）无条件注入。
+            parts.push(htmlTagLiteralInstruction())
           } catch (error) {}
           for (const p of contextProviders || []) {
             try {
