@@ -601,6 +601,10 @@ export function imageHandleRanges(text) {
   return ranges
 }
 
+// 群聊/私聊带时间戳的聊天原话行（含引用原文）不是系统提示词规则；
+// 伪造聊天记录由 chatRecordRanges 独立按整行拦截，这里跳过以免复述/呼应近期原话被误裁。
+const CHAT_TRANSCRIPT_LINE = /^\s*(?:\[\d+\]\s*)?\[(?:\d{2,4}[-/])?(?:\d{1,2}[-/]\d{1,2}\s+)?\d{1,2}:\d{2}(?::\d{2})?\]\s+/
+
 export function promptFingerprint(sources = [], userText = '') {
   const grams = new Set()
   // 用户这一轮自己说的话不算复读：同样归一化后再排除。
@@ -612,6 +616,7 @@ export function promptFingerprint(sources = [], userText = '') {
     for (const r of quoted.sort((a, b) => b.start - a.start)) text = text.slice(0, r.start) + '\n' + text.slice(r.end)
     for (const line of text.split('\n')) {
       if (/口头禅|常用语|常挂在嘴边/.test(line)) continue
+      if (CHAT_TRANSCRIPT_LINE.test(line)) continue
       const chars = normalizeForMatch(line).chars
       // 20 字和 18 字两种 shingle：短一点的复读片段/被标点打断的也能拦住，误伤靠 18 字下限控制。
       // 跳过数字占比过高（非数字不足 8 字）的窗口：B 站动态号、Snowflake ID、订单号等
