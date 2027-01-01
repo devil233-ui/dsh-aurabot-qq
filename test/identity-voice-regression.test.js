@@ -68,3 +68,11 @@ test('历史格式化可沿用调用方的日期标签', () => {
   assert.equal(called, 1700000000000)
   assert.match(rows[0], /^\[日期标签\] 群友/)
 })
+
+test('私聊补读不把对方标成群友，群聊默认仍是群友', () => {
+  const list = [{ user_id: 20002, nickname: 'devil', time: 1700000000, message: '你好' }]
+  assert.match(flatHistory(list, '10001')[0], /群友·devil\(20002\)/)
+  assert.match(flatHistory(list, '10001', { peerLabel: '主人·' })[0], /主人·devil\(20002\)/)
+  assert.match(flatHistory(list, '10001', { peerLabel: '对方·' })[0], /对方·devil\(20002\)/)
+  assert.doesNotMatch(flatHistory(list, '10001', { peerLabel: '主人·' })[0], /群友/)
+})

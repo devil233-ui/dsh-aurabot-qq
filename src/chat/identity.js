@@ -8,7 +8,7 @@ export function identityNote(selfId) {
 }
 
 /** 启动补读保留发送者账号、@ 对象与机器人标记，不再退化成只有昵称的记录。 */
-export function flatHistory(list, selfId, { clockLabel } = {}) {
+export function flatHistory(list, selfId, { clockLabel, peerLabel = '群友·' } = {}) {
   return (Array.isArray(list) ? list : []).flatMap(m => {
     let message = m?.message ?? m?.raw_message ?? ''
     let mentioned = false
@@ -36,7 +36,7 @@ export function flatHistory(list, selfId, { clockLabel } = {}) {
     const self = uid && selfId && uid === String(selfId)
     const at = Number(m?.time) > 0 ? Number(m.time) * 1000 : 0
     const stamp = at && clockLabel ? `${clockLabel(at)} ` : ''
-    return [`${stamp}${self ? '' : '群友·'}${who}(${uid || '账号未知'})${mentioned || parsed.mentioned ? '@了机器人' : ''}：${text}`]
+    return [`${stamp}${self ? '' : peerLabel}${who}(${uid || '账号未知'})${mentioned || parsed.mentioned ? '@了机器人' : ''}：${text}`]
   })
 }
 

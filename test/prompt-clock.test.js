@@ -44,7 +44,7 @@ test('跨天时补日期：昨天 / 更早 / 跨年', async () => {
 test('补看历史与跨会话转达也带时间标签', () => {
   const hub = readFileSync(new URL('../src/chat/hub.js', import.meta.url), 'utf8')
   // 补读已提取到 identity.js：检查调用方传入时钟，并直接验证历史日期行为。
-  assert.match(hub, /flatHistory\(filterHistory\(chat.chatId, list\), selfId \|\| cfg.botQQ, \{ clockLabel \}\)/)
+  assert.match(hub, /flatHistory\(filterHistory\(chat\.chatId, list\), selfId \|\| cfg\.botQQ, \{ clockLabel: seedClockLabel, peerLabel: /)
   const now = Date.UTC(2026, 10, 9, 15, 34)
   const rows = flatHistory([
     { user_id: 10002, time: Date.UTC(2026, 10, 8, 15, 5) / 1000, message: '昨天的消息' },
