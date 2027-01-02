@@ -1261,6 +1261,15 @@ export function apply(ctx) {
   }
 
 
+  // agent/created 会在定时任务首轮前被 DSH await；重载/重启后也恢复已有 live agent 的 QQ 工具。
+  // 不能等 agent/pre-step（晚于 tools.resolve），必须在创建或同步 turn/start 时补挂。
+  ctx.effect(() => ctx.on('agent/created', async ({ agent }) => {
+    if (!/^(private|group):/.test(hub.chatOfSession(agent?.session?.id ?? agent?.id))) return
+    await booted
+    if (!unloaded) hub.restoreAgent(agent)
+  }))
+  booted.then(() => { if (!unloaded) hub.restoreLiveSessions() }).catch((error) => log.warn('恢复 QQ 会话工具失败：', error.message))
+
   // ---------- 盯会话：一轮结束就发回 QQ ----------
   ctx.effect(() => {
     const off = ctx.on('session/event', (session, event) => {

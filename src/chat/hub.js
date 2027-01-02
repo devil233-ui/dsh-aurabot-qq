@@ -1424,6 +1424,39 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     }
   }
 
+  /** 重启/重载后，定时任务、侧栏或子代理直接唤醒已绑定 QQ 会话会绕过 agentFor()：只恢复持久绑定的 QQ 会话。 */
+  function restoreAgent(agent) {
+    if (disposed || !agent) return false
+    const key = sessionKey(agent.session?.id ?? agent.id)
+    const reg = dsh.workspaceRegistry || dsh.get?.('workspaceRegistry')
+    if ((reg?.archivedSessionIds || []).some((id) => sessionKey(id) === key)) return false
+    const found = findSession(key)
+    if (!found) return false
+    const { chatId } = found
+    const target = /^(private|group):(\d+)$/.exec(chatId)
+    if (!target) return false
+    const chat = {
+      chatId,
+      kind: target[1],
+      userId: target[1] === 'private' ? target[2] : '',
+      groupId: target[1] === 'group' ? target[2] : '',
+      nickname: '',
+    }
+    const restore = () => {
+      const cfg = getConfig()
+      if (!checkAllowed(cfg, chat).allowed) return false
+      const level = levelFor(cfg, chat)
+      sessionToChat.set(key, chatId)
+      mount(agent, chat, level)
+      return true
+    }
+    return personaScope.run(found.persona, restore)
+  }
+
+  function restoreLiveSessions() {
+    for (const agent of dsh.agents?.list?.() || []) restoreAgent(agent)
+  }
+
   function unmount(rec) {
     mounts.delete(rec)
     for (const [k, g] of groupGates) {
@@ -2495,6 +2528,11 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
   // DSH 的回调，不在收消息那条异步链上：按这个会话所属的人格固定，回复和流水才记到对的人格
   function onSessionEvent(session, event) {
     if (!event || event.data?.crematorCopy) return
+    if (event.type === 'turn/start') {
+      const sid = String(session?.id || '')
+      const agent = dsh.agents?.get?.(sid) || dsh.agents?.get?.('session-' + sessionKey(sid)) || dsh.agents?.get?.(sessionKey(sid))
+      if (agent) restoreAgent(agent)
+    }
     const key = sessionKey(session && session.id)
     // 回合结束时内存映射可能已空（刚重启），退回持久化的映射，别把这一轮丢了（#159）。
     // 中间段也一样要兜底：重启后第一段正文可能早于 turn/end 到达，拿不到 chatId 就整段丢了。
@@ -4847,7 +4885,7 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     for (const { id } of personaDataRoots(getConfig())) {
       try {
         for (const [chatId, entry] of Object.entries(map(id).chats || {})) {
-          if (!entry?.sessionId || sessionKey(entry.sessionId) !== key) continue
+          if (![entry?.sessionId, ...Object.values(entry?.sessions || {})].some((sid) => sid && sessionKey(sid) === key)) continue
           sessionPersona.set(key, id)
           return { chatId, persona: id }
         }
@@ -5263,6 +5301,8 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
     turnHasOwner,
     turnSenders,
     resetChat,
+    restoreAgent,
+    restoreLiveSessions,
     discardRejectedInputs,
     resetPersonChat,
     memoryResetAt,
