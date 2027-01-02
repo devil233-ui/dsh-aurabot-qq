@@ -8,7 +8,42 @@ export function identityNote(selfId) {
 }
 
 /** 启动补读保留发送者账号、@ 对象与机器人标记，不再退化成只有昵称的记录。 */
-export function flatHistory(list, selfId, { clockLabel, peerLabel = '群友·' } = {}) {
+const SEED_SLASH_CMD = /^[/／]\s*[A-Za-z一-龥][A-Za-z0-9一-龥_-]*(?:\s+[\s\S]*)?$/
+const SEED_UNIX_PATH = /^\/(?:root|etc|var|tmp|usr|home|opt|mnt|proc|sys)(?:\/|$)/
+const SEED_OUTBOUND_NOISE = [
+  /^📊\s*sub2\s*实时额度/,
+  /^⏰\s*sub2\s*额度提醒/,
+  /^sub2\s*额度查询失败/,
+  /^自主小房间的回合失败了/,
+  /^⏸️?\s*自主唤醒已自动暂停/,
+  /^▶️?\s*自主唤醒已自动恢复/,
+  /^\[会话自动轮换\]/,
+  /^\[MC\s*巡检/,
+  /^🔗\s*小房间\s*↔\s*私聊上下文同步/,
+  /^(?:🔒\s*已开启|✅\s*已解除|已清除运行时隔离标记).*临时隔离/,
+  /^用法：\/隔离/,
+  /^当前模型\s/,
+  /^现在用的[：:]/,
+  /^(?:本私聊|这个群|全局)?(?:模型|思考强度)已(?:切到|切换|恢复|设为)/,
+  /^已切换/,
+  /^思考强度/,
+  /^上下文隔离/,
+  /^已开启临时隔离/,
+  /^已关闭临时隔离/,
+]
+
+/** 补读历史时过滤斜杠指令与机器人系统/巡检/告警回执，避免污染新会话上下文。 */
+export function isSeedNoise(text, self = false) {
+  const s = String(text ?? '').trim()
+  if (!s) return false
+  if (!self) {
+    if (SEED_UNIX_PATH.test(s)) return false
+    return SEED_SLASH_CMD.test(s)
+  }
+  return SEED_OUTBOUND_NOISE.some((re) => re.test(s))
+}
+
+export function flatHistory(list, selfId, { clockLabel, peerLabel = '群友·', skipNoise = false } = {}) {
   return (Array.isArray(list) ? list : []).flatMap(m => {
     let message = m?.message ?? m?.raw_message ?? ''
     let mentioned = false
@@ -33,7 +68,8 @@ export function flatHistory(list, selfId, { clockLabel, peerLabel = '群友·' }
     const who = parsed.nickname || String(m?.nickname || '')
     const text = parsed.text.replace(/\s+/g, ' ').trim().slice(0, 120)
     if (!who && !text) return []
-    const self = uid && selfId && uid === String(selfId)
+    const self = Boolean(uid && selfId && uid === String(selfId))
+    if (skipNoise && isSeedNoise(text, self)) return []
     const at = Number(m?.time) > 0 ? Number(m.time) * 1000 : 0
     const stamp = at && clockLabel ? `${clockLabel(at)} ` : ''
     return [`${stamp}${self ? '' : peerLabel}${who}(${uid || '账号未知'})${mentioned || parsed.mentioned ? '@了机器人' : ''}：${text}`]

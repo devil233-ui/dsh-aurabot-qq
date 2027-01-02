@@ -4263,13 +4263,14 @@ export function createHub({ dsh, getConfig, setConfig, log, onebot, outbox, stic
       if (!cfg.enabled || cfg.dryRun) return content
       if (!cfg.chat?.seedHistory) return content
       const count = Math.min(50, Math.max(1, Number(cfg.chat?.seedHistoryCount) || 20))
+      const fetchCount = Math.min(50, count + 10)
       const tgt = targetOf(chat.chatId)
       if (!tgt) return content
       const r = tgt.kind === 'group'
-        ? await onebot.call('get_group_msg_history', { group_id: Number(tgt.id), count }, { timeoutMs: 8000 })
-        : await onebot.call('get_friend_msg_history', { user_id: Number(tgt.id), count }, { timeoutMs: 8000 })
+        ? await onebot.call('get_group_msg_history', { group_id: Number(tgt.id), count: fetchCount }, { timeoutMs: 8000 })
+        : await onebot.call('get_friend_msg_history', { user_id: Number(tgt.id), count: fetchCount }, { timeoutMs: 8000 })
       const list = Array.isArray(r) ? r : (r?.messages || [])
-      const lines = flatHistory(filterHistory(chat.chatId, list), selfId || cfg.botQQ, { clockLabel: seedClockLabel, peerLabel: tgt.kind === 'group' ? '群友·' : (isOwner(cfg, tgt.id) ? '主人·' : '对方·') }).slice(-count)
+      const lines = flatHistory(filterHistory(chat.chatId, list), selfId || cfg.botQQ, { clockLabel: seedClockLabel, peerLabel: tgt.kind === 'group' ? '群友·' : (isOwner(cfg, tgt.id) ? '主人·' : '对方·'), skipNoise: true }).slice(-count)
       if (!lines.length) return content
       log.info(`${chat.chatId}：新会话，补看最近 ${lines.length} 条历史`)
       const block = `【你刚上线，先补看最近 ${lines.length} 条${tgt.kind === 'group' ? '群' : '私聊'}记录】\n${lines.join('\n')}\n【补看结束，接着回下面这条】`

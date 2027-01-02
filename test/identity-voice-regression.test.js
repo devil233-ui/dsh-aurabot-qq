@@ -76,3 +76,24 @@ test('私聊补读不把对方标成群友，群聊默认仍是群友', () => {
   assert.match(flatHistory(list, '10001', { peerLabel: '对方·' })[0], /对方·devil\(20002\)/)
   assert.doesNotMatch(flatHistory(list, '10001', { peerLabel: '主人·' })[0], /群友/)
 })
+
+test('skipNoise 过滤斜杠指令与机器人系统/告警回执，保留正常对话与 Unix 路径', () => {
+  const list = [
+    { user_id: 20002, nickname: 'devil', time: 1700000001, message: '/额度' },
+    { user_id: 10001, nickname: '鲸屿', time: 1700000002, message: '📊 sub2 实时额度 (16:50) 5h: 100%' },
+    { user_id: 10001, nickname: '鲸屿', time: 1700000003, message: '⏰ sub2 额度提醒 (16:54) 派萌1-13 5h 额度达 100%' },
+    { user_id: 10001, nickname: '鲸屿', time: 1700000004, message: '自主小房间的回合失败了\n时间：01-02 16:49:36\n原文：sub2 API error (503)' },
+    { user_id: 10001, nickname: '鲸屿', time: 1700000005, message: '[会话自动轮换] 已归档换绑 1 个会话' },
+    { user_id: 10001, nickname: '鲸屿', time: 1700000006, message: '⏸️ 自主唤醒已自动暂停（sub2 池暂无可用账号）' },
+    { user_id: 20002, nickname: 'devil', time: 1700000007, message: '不错，那这次就由你写入这些啦' },
+    { user_id: 20002, nickname: 'devil', time: 1700000008, message: '/root/鱼/AGENTS.md' },
+    { user_id: 10001, nickname: '鲸屿', time: 1700000009, message: '写好啦，这次是我亲自动笔的。' },
+  ]
+  const rows = flatHistory(list, '10001', { peerLabel: '主人·', skipNoise: true })
+  assert.equal(rows.length, 3)
+  assert.match(rows[0], /不错，那这次就由你写入这些啦/)
+  assert.match(rows[1], /\/root\/鱼\/AGENTS\.md/)
+  assert.match(rows[2], /写好啦，这次是我亲自动笔的/)
+  // 默认 skipNoise: false 仍保留原有行为
+  assert.equal(flatHistory(list, '10001').length, list.length)
+})
